@@ -11,6 +11,55 @@ sentence ends with a full stop, and the references to README sections became
 links. The versions that paragraph did not describe (0.9.1, 0.6.5, 0.6.2,
 0.3.0 and 0.1.0) have no entry, and there was no 0.8.0.
 
+## 0.17.0 (2026-12-04)
+
+This version hardens the gate, the pack and the round, still on residue/v0.4
+([#194](https://github.com/NicolasRocchia/disensor/pull/194)). In the gate, a
+gitlink counts as a change even when the `.gitmodules` of the checkout says
+`ignore = all`, and the declared hash resolves as an object and never as a
+ref. The integration witness of G7 asks for a review that saw the tree being
+merged: a path that demands review and changed after the round takes the
+witness away even if it went back to its state at the base, and a declaration
+that the pull request added and later withdrew does not count, provided that at
+the reviewed commit it was a valid declaration named after its `event_id`.
+The git reads of the gate and of the round use no replace refs and no grafts.
+On a `pull_request` event, the base being judged is the current tip of the
+target branch, read from the GitHub API, and not the one in the event, which a
+re-run reuses as it was; the gate's comment is only updated if the pull request
+is still at the judged head, and a mention in free text of the comment notifies
+nobody. A declared absence that carries items shows them, in the comment and in
+the report. In the pack, if git shows as binary a file whose content is text,
+the diff travels inside the pack for every reviewer, built without the
+attributes of the repository; the pack lists every file that arrives as a
+binary marker, with the objects of both sides, and `new --round` adds an
+`execution_gap` with `FILL_IN` so that someone says whether they were read. The
+command of the agentic reviewer compares the two commits without recomputing
+the merge base, and each attempt of the reviewer runs from a new, private
+directory. The report is written next to its destination and replaces it,
+keeping its mode. The inputs of the Action reach the script through the
+environment. The workflow that `init` writes also runs on `edited`, so that
+the gate runs again when the base of the pull request changes, and carries
+`concurrency`; `init` and `init --upgrade` warn, without rewriting it, when an
+existing workflow does not run on `edited` or when the gate's job carries
+`if:`, `needs:` or `continue-on-error:`. The auto-gate of this repository moves
+to `.github/workflows/disensor.yml`. What changes for whoever uses it: on a
+`pull_request` event without an explicit `--base`, the gate needs
+`GITHUB_TOKEN` with `pull-requests: read` and `contents: read`, and without a
+token, or if the API does not answer, it exits with 6; the workflow that
+`init` writes already grants those permissions, but a workflow of your own
+that hands the Action an empty token, or one that cannot read pull requests,
+stops judging. A round whose range has text that git shows as binary needs git
+2.41 or later, and with an older one it refuses and names the files. The round
+result moves to `disensor/round-result/v6`, and `new --round` still reads v4
+and v5. Since the command the diff pack carries changed, the `pack_hash` of a
+diff round over the same range does not match the one from 0.16.0; the
+`prompt_hash` of the three briefs did not change. A pull request that, after
+the round, takes a path that demands review back to its state at the base now
+needs another round. A workflow that `init` wrote before this version does not
+gain `edited` or `concurrency`, because `init` does not rewrite a workflow that
+exists, and `disensor init --upgrade` warns about it. The runbook block that
+`init` writes did not change.
+
 ## 0.16.0 (2026-11-18)
 
 This version closes the eleven bugs that a scan of the tool turned up on 9
