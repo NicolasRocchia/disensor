@@ -290,6 +290,18 @@ def from_round(resultado: dict, gate: str, level: str, profile: str, cwd: Path) 
             "requires_human_attention": True,
             "description": FILL_HARDENING_EVIDENCE if degradado else FILL_HARDENING,
         })
+    binarios = (resultado.get("observed") or {}).get("binary_files") or []
+    if binarios:
+        nombres = [b.get("new_path") or b.get("old_path") or "?" for b in binarios]
+        mostrados = ", ".join(nombres[:5]) + (f" and {len(nombres) - 5} more" if len(nombres) > 5 else "")
+        plantilla = FILL_BINARIES_MINIMIZED if profile == "minimized" else FILL_BINARIES
+        items.append({
+            "id": f"r{len(items) + 1}",
+            "class": "execution_gap",
+            "gap_reason": "other",
+            "requires_human_attention": True,
+            "description": plantilla.format(n=len(binarios), files=mostrados),
+        })
     if items:
         a["residue"] = {"items": items}
 
@@ -390,6 +402,17 @@ FILL_HARDENING = (
     "FILL_IN: the adapter's hardening is not verified, so the material under review could "
     "have addressed the reviewer before the brief did. Say what you did about it."
 )
+FILL_BINARIES = (
+    "FILL_IN: {n} file(s) reached the reviewer as a binary marker, so their content was not in "
+    "its diff: {files}. Say whether the reviewer read both sides from the checkout, and delete "
+    "this item if it did."
+)
+FILL_BINARIES_MINIMIZED = (
+    "FILL_IN: {n} file(s) reached the reviewer as a binary marker, so their content was not in "
+    "its diff; the round result names them under observed.binary_files. Delete this item if "
+    "the reviewer read both sides from the checkout, and otherwise delete this description, "
+    "which the minimized profile does not admit."
+)
 FILL_HARDENING_EVIDENCE = (
     "FILL_IN: the round declared verified hardening, but its result carries no evidence that "
     "the isolation policy the recipe requires now ran on a platform and CLI version the "
@@ -398,11 +421,15 @@ FILL_HARDENING_EVIDENCE = (
     "(global AGENTS.md, user skills) may have reached the reviewer before the brief did. "
     "Say what you did about it."
 )
-ROUND_RESULT_VERSION = "disensor/round-result/v5"
-ROUND_RESULT_ORDINAL = 5
-# Un v4 se sigue leyendo: v5 le agrego la variante con el diff adentro (#152) y
-# no cambio ninguna de sus formas, asi que su `pack_hash` se puede recomputar.
-READABLE_RESULTS = {"disensor/round-result/v4": 4, ROUND_RESULT_VERSION: ROUND_RESULT_ORDINAL}
+ROUND_RESULT_VERSION = "disensor/round-result/v6"
+ROUND_RESULT_ORDINAL = 6
+# Un v4 y un v5 se siguen leyendo: la declaracion lleva su ordinal, y con el su
+# `pack_hash` se recomputa con la forma de esa version, no con la de esta.
+READABLE_RESULTS = {
+    "disensor/round-result/v4": 4,
+    "disensor/round-result/v5": 5,
+    ROUND_RESULT_VERSION: ROUND_RESULT_ORDINAL,
+}
 
 
 def _effective_hardening(resultado: dict) -> str | None:

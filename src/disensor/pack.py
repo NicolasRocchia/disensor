@@ -44,7 +44,9 @@ is of the very bytes the reviewer got, minus those lines.
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import gitctx
@@ -93,6 +95,23 @@ REPORT_TO_STDOUT = """Write your report to standard output. Do not create files 
 
 REVIEWING = "## What you are reviewing"
 
+# Los mismos resguardos que el diff que viaja adentro: sin diff externo ni
+# textconv de la config del usuario, sin objetos de reemplazo y con los
+# submodulos visibles aunque el .gitmodules del checkout diga `ignore = all`.
+# Dos commits y no `base...head`: la base ya es la merge-base, y recalcularla
+# lee la historia, que un graft local puede cambiar.
+DIFF_COMMAND = "git --no-replace-objects diff --ignore-submodules=none --no-ext-diff --no-textconv -M {base} {head}"
+
+ATTRIBUTES_HIDE = (
+    "Read the change here and not with git in the checkout: a plain `git diff` there would "
+    "show part of it as binary although its content is text."
+)
+
+BINARIES = """These files reach you as a binary marker, so their content is not in the diff. Read both
+sides from the checkout with `git --no-replace-objects cat-file -p <object>`, or report each
+one you could not read under execution gaps:
+"""
+
 
 def read_material(material: str) -> str:
     """The material, read once.
@@ -118,6 +137,8 @@ def canonical_pack_text(
     brief: str | None = None,
     diff_text: str | None = None,
     diff_escaped: bool = False,
+    binaries: tuple = (),
+    attributes_hide: bool = False,
 ) -> str:
     """The package without its delivery: the text `pack_hash` covers.
 
@@ -132,7 +153,7 @@ def canonical_pack_text(
     """
     if gate not in GATES:
         raise ValueError(f"unknown gate '{gate}' (expected one of {', '.join(GATES)})")
-    if diff_text is not None and gate != "diff":
+    if (diff_text is not None or binaries) and gate != "diff":
         raise ValueError(
             f"only a diff gate carries a diff: the material of a {gate} gate is its document"
         )
@@ -166,7 +187,7 @@ def canonical_pack_text(
             "",
             "The material is the change in this range. Read it from git yourself:",
             "",
-            f"    git diff {base}...{head}",
+            "    " + DIFF_COMMAND.format(base=base, head=head),
             "",
             f"Base (merge base): {base}",
             f"Head:              {head}",
@@ -176,7 +197,7 @@ def canonical_pack_text(
             "",
             "The material is the change in this range, reproduced at the end of this package:",
             "",
-            f"    git diff {base}...{head}",
+            "    " + DIFF_COMMAND.format(base=base, head=head),
             "",
             f"Base (merge base): {base}",
             f"Head:              {head}",
@@ -186,13 +207,18 @@ def canonical_pack_text(
             "It is the diff git writes: a binary file appears as a marker and a submodule as "
             "commit ids.",
         ]
+        if attributes_hide:
+            parts += [ATTRIBUTES_HIDE]
         if diff_escaped:
             parts += [
-                "This diff is not valid UTF-8, so it is escaped: every backslash is doubled and "
-                "every byte that is not UTF-8 appears as \\xNN.",
+                "This diff is not valid UTF-8 or carries a NUL byte, so it is escaped: every "
+                "backslash is doubled, and every byte that is not UTF-8 and every NUL appears "
+                "as \\xNN.",
             ]
     else:
         parts += ["", f"The material is the {gate} document reproduced at the end of this package."]
+    if binaries:
+        parts += ["", BINARIES] + [_binary_line(e) for e in binaries]
 
     parts += ["", "---", "", (brief if brief is not None else brief_text(gate)).strip()]
 
@@ -302,6 +328,8 @@ def canonical_pack_hash(
     head: str | None = None,
     material_text: str | None = None,
     diff: bytes | None = None,
+    binaries: tuple = (),
+    attributes_hide: bool = False,
 ) -> str:
     """The `pack_hash` a round records: `pack_hash` of `canonical_pack_text`.
 
@@ -316,7 +344,7 @@ def canonical_pack_hash(
     texto, escapado = render_diff(diff) if diff is not None else (None, False)
     return pack_hash(canonical_pack_text(
         gate, repository=repository, base=base, head=head, material_text=material_text,
-        diff_text=texto, diff_escaped=escapado,
+        diff_text=texto, diff_escaped=escapado, binaries=binaries, attributes_hide=attributes_hide,
     ))
 
 
@@ -335,6 +363,58 @@ def material_hash(material: str | bytes) -> str:
     return hash_of(material)
 
 
+def _quoted(path: str) -> str:
+    texto = path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+    return json.dumps(texto, ensure_ascii=False)
+
+
+def _binary_line(entry: gitctx.BinaryEntry) -> str:
+    if entry.status in "RC":
+        donde = f"{_quoted(entry.old_path)} -> {_quoted(entry.new_path)}"
+    else:
+        donde = _quoted(entry.path)
+    motivo = (
+        "binary content" if entry.binary_content
+        else f"no NUL in its first {gitctx.FIRST_FEW_BYTES} bytes; git still shows it as binary"
+    )
+    return f"    {entry.status}  {donde}  {entry.old_oid or '-'} -> {entry.new_oid or '-'}  ({motivo})"
+
+
+@dataclass(frozen=True)
+class DiffView:
+    attributes_hide: bool
+    ignore_attributes: bool
+    reference_binaries: tuple
+    inline_binaries: tuple
+
+
+def diff_view(base: str, head: str, repo: Path) -> DiffView:
+    # Lo que se compara es lo que mostraria un `git diff` comun en el checkout,
+    # que es lo que corre un revisor agentico. Si ahi algo sale binario sin
+    # serlo por contenido, el diff tiene que viajar adentro, armado sin los
+    # atributos del repositorio, y eso pide un git que sepa ignorarlos.
+    comun = tuple(gitctx.binary_entries(base, head, repo))
+    tapados = [e for e in comun if not e.binary_content]
+    version = gitctx.git_version(repo)
+    sin_atributos = version >= gitctx.ATTRIBUTES_IGNORED_SINCE
+    if tapados and not sin_atributos:
+        nombres = ", ".join(e.path for e in tapados[:5]) + (" and more" if len(tapados) > 5 else "")
+        raise ValueError(
+            f"git shows {len(tapados)} file(s) of this range as binary although none of them has a "
+            f"NUL in its first {gitctx.FIRST_FEW_BYTES} bytes ({nombres}): the repository's own "
+            f"attributes may be hiding their text from the reviewer, and git "
+            f"{version[0]}.{version[1]} cannot ignore them. Run the round with git "
+            f"{gitctx.ATTRIBUTES_IGNORED_SINCE[0]}.{gitctx.ATTRIBUTES_IGNORED_SINCE[1]} or later"
+        )
+    en_paquete = tuple(gitctx.binary_entries(base, head, repo, ignore_attributes=True)) if sin_atributos else comun
+    return DiffView(
+        attributes_hide=bool(tapados),
+        ignore_attributes=sin_atributos,
+        reference_binaries=comun,
+        inline_binaries=en_paquete,
+    )
+
+
 def render_diff(raw: bytes) -> tuple[str, bool]:
     """The diff as text for the package, and whether it had to be escaped.
 
@@ -343,17 +423,21 @@ def render_diff(raw: bytes) -> tuple[str, bool]:
     byte with U+FFFD did not, and escaping it as `\\xNN` alone did not either,
     since the four characters `\\xe9` already in a file read the same. So the
     whole diff is escaped: every backslash doubled, every byte that is not
-    UTF-8 as `\\xNN`, and the package says so.
+    UTF-8 as `\\xNN`, and the package says so. A NUL is escaped the same way,
+    valid UTF-8 or not: a package with one cannot travel as an argument.
     """
-    try:
-        return raw.decode("utf-8"), False
-    except UnicodeDecodeError:
-        pass
+    if b"\0" not in raw:
+        try:
+            return raw.decode("utf-8"), False
+        except UnicodeDecodeError:
+            pass
     partes = []
     for c in raw.decode("utf-8", "surrogateescape"):
         punto = ord(c)
         if 0xDC80 <= punto <= 0xDCFF:
             partes.append(f"\\x{punto - 0xDC00:02x}")
+        elif c == "\0":
+            partes.append("\\x00")
         elif c == "\\":
             partes.append("\\\\")
         else:
@@ -396,11 +480,15 @@ def main_pack(args) -> int:
             base = gitctx.merge_base(gitctx.resolve_commit(base, pedido), head, pedido)
         elif inline:
             raise ValueError("--inline needs --base and --head: the diff is the range")
-        diff = gitctx.diff_bytes(base, head, pedido) if inline else None
+        vista = diff_view(base, head, pedido) if args.gate == "diff" and base and head else None
+        inline = inline or bool(vista and vista.attributes_hide)
+        diff = gitctx.diff_bytes(base, head, pedido, ignore_attributes=vista.ignore_attributes) if inline else None
         texto, escapado = render_diff(diff) if diff is not None else (None, False)
+        binarios = () if vista is None else vista.inline_binaries if inline else vista.reference_binaries
         canonical = canonical_pack_text(
             args.gate, repository=repository, base=base, head=head, material_text=material_text,
-            brief=brief, diff_text=texto, diff_escaped=escapado,
+            brief=brief, diff_text=texto, diff_escaped=escapado, binaries=binarios,
+            attributes_hide=bool(vista and vista.attributes_hide),
         )
     except (ValueError, OSError, gitctx.GitError) as exc:
         print(f"pack: {exc}")

@@ -200,22 +200,53 @@ def test_the_observed_data_travels_in_the_extension_space(repo: Path, informe: P
     a = from_round(resultado_de(repo, informe), "diff", "B", "full", repo)
     ext = a["extensions"]["dev.disensor.round"]
     assert set(ext) == {"result_version", "pack_hash", "report_hash"}
-    assert ext["result_version"] == 5
+    assert ext["result_version"] == 6
     assert ext["pack_hash"].startswith("sha256:")
     assert ext["report_hash"].startswith("sha256:")
 
 
+@pytest.mark.parametrize("version", [4, 5])
 @pytest.mark.parametrize("gate", ["diff", "plan", "architecture"])
-def test_a_v4_result_is_still_read_as_it_was(gate, repo: Path, informe: Path):
-    """v5 solo agrego la variante con el diff adentro (#152): las formas de v4 no
-    cambiaron, asi que un resultado v4 se sigue leyendo, con su ordinal. El de
-    plan o arquitectura conserva su `material_hash`, que en v4 ya existia."""
+def test_an_older_result_is_still_read_as_it_was(version, gate, repo: Path, informe: Path):
+    """Un resultado v4 o v5 se sigue leyendo, con su ordinal: es lo que dice con
+    que forma del paquete se recomputa su `pack_hash`. El de plan o arquitectura
+    conserva su `material_hash`, que en v4 ya existia."""
     extra = {} if gate == "diff" else {"material_hash": "sha256:" + "c" * 64}
     r = resultado_de(repo, informe, gate=gate, hashes=extra)
-    r["result_version"] = "disensor/round-result/v4"
+    r["result_version"] = f"disensor/round-result/v{version}"
     ext = from_round(r, gate, "B", "full", repo)["extensions"]["dev.disensor.round"]
-    assert ext["result_version"] == 4
+    assert ext["result_version"] == version
     assert ("material_hash" in ext) is (gate != "diff")
+
+
+def _binario(nombre: str) -> dict:
+    return {"status": "A", "old_path": None, "new_path": nombre,
+            "old_oid": None, "new_oid": "e" * 40, "binary_content": True}
+
+
+def test_files_that_reached_the_reviewer_as_a_marker_prefill_an_execution_gap(repo: Path, informe: Path):
+    r = resultado_de(repo, informe, observed={"binary_files": [_binario("logo.png")]})
+    [item] = from_round(r, "diff", "B", "full", repo)["residue"]["items"]
+    assert item["class"] == "execution_gap" and item["requires_human_attention"] is True
+    assert item["description"].startswith("FILL_IN: 1 file(s)") and "logo.png" in item["description"]
+
+    muchos = [_binario(f"img{n}.png") for n in range(7)]
+    r = resultado_de(repo, informe, observed={"binary_files": muchos})
+    [item] = from_round(r, "diff", "B", "full", repo)["residue"]["items"]
+    assert "img4.png and 2 more" in item["description"] and "img5.png" not in item["description"]
+
+
+def test_in_the_minimized_profile_the_gap_for_the_markers_names_no_file(repo: Path, informe: Path):
+    r = resultado_de(repo, informe, observed={"binary_files": [_binario("clientes-2026.xlsx")]})
+    [item] = from_round(r, "diff", "B", "minimized", repo)["residue"]["items"]
+    assert item["class"] == "execution_gap" and item["requires_human_attention"] is True
+    assert item["description"].startswith("FILL_IN: 1 file(s)")
+    assert "clientes-2026" not in item["description"]
+
+
+def test_a_round_without_markers_prefills_no_gap_for_them(repo: Path, informe: Path):
+    r = resultado_de(repo, informe, observed={"binary_files": []})
+    assert "items" not in from_round(r, "diff", "B", "full", repo)["residue"]
 
 
 def test_an_inline_diff_round_carries_its_material_hash(repo: Path, informe: Path):
@@ -223,7 +254,7 @@ def test_an_inline_diff_round_carries_its_material_hash(repo: Path, informe: Pat
     extension, para que un tercero compare el diff que regenera (#152)."""
     r = resultado_de(repo, informe, hashes={"material_hash": "sha256:" + "d" * 64})
     ext = from_round(r, "diff", "B", "full", repo)["extensions"]["dev.disensor.round"]
-    assert ext["result_version"] == 5
+    assert ext["result_version"] == 6
     assert ext["material_hash"] == "sha256:" + "d" * 64
 
 

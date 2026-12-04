@@ -5,8 +5,11 @@ code: same training data means the same blind spots. A reviewer of the same fami
 declarable, with its independence stated (`same_family_distinct_model` or
 `same_model_fresh_context`) and its own residue item; level A does not admit it.
 
-Point it at the diff (`git diff <base>...<head>`), at the goal the change serves,
-and at the repository. Then paste the brief: `disensor prompt` writes it to stdout without this note,
+Point it at the diff, at the goal the change serves, and at the repository.
+`disensor pack --gate diff --base <base> --head <head> --inline` writes the diff into
+a package the way a round hands it over, with what git shows as binary listed
+apart; a plain `git diff` follows the repository's own attributes, which can show
+a text file as binary. Then paste the brief: `disensor prompt` writes it to stdout without this note,
 which is for you and not for the reviewer.
 
 ---
