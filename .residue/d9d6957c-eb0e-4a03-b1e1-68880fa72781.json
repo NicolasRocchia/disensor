@@ -1,0 +1,79 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "d9d6957c-eb0e-4a03-b1e1-68880fa72781",
+    "created_at": "2026-12-04T17:00:41-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "959854cdaf718f3496edafeccd1d75b1e050740b",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "0bb95412a06218fa85503573b77f8bcbcc1e276a"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-opus-5-5"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "El workflow con el pin nuevo no corrió en GitHub antes de la ronda. En un evento pull_request GitHub corre el workflow del propio PR, así que el auto-gate de este PR ya usa la Action de la 0.17.0: en el primer push de este PR el job bajó NicolasRocchia/disensor@0bb95412a06218fa85503573b77f8bcbcc1e276a y el gate dio OK, observado después de la ronda. El generador y el revisor verificaron, cada uno por su lado, que 0bb95412a06218fa85503573b77f8bcbcc1e276a es un commit, que es a lo que apunta el tag v0.17.0 y que es el merge del PR #196; el generador además comparó lo publicado en PyPI con el artefacto del run de release.yml (47412990325) y son iguales. El generador no corrió la suite completa para este cambio de una línea, solo los tests de documentación (32 pasados), que incluyen el que exige que el pin sea un commit; el revisor corrió la suite completa en Windows (1055 pasados, 11 salteados por condiciones de la propia suite). El typecheck del plano de evidencia no corrió; el cambio no toca ese directorio. La verificación de confinamiento es git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 570
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:77b2c5a32701f3f4f4d70236267e90d48a46c7f7c93334bf592737b47bb8272c",
+      "report_hash": "sha256:31cc2e3ce477f4fed2f957ac2982b24788846ff33a95f693ad2fcfc6507886a3",
+      "reviewer_seconds": 330,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
