@@ -1,0 +1,86 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "cdbe4db9-6132-487c-801f-edb84d4da109",
+    "created_at": "2026-12-04T12:43:54-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "96cc2c434c20a3a50e9bb1580f73f1db212415f0",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "08fa8d6c3ed794a3c8c499923ae553ee0392b1d1"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-opus-5-5"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "third_party_no_test_environment",
+        "requires_human_attention": false,
+        "description": "Ningún workflow de este cambio corrió en GitHub antes de declarar. Lo que solo GitHub puede mostrar quedó sin observar, y el revisor lo informa igual: que un cambio de base del PR entregue el evento `edited` y vuelva a correr el gate, cómo cuenta un check requerido el job nuevo `disensor / residuo` y que `concurrency` cancele la corrida vieja. El job del auto-gate se ejercita recién en el CI de este PR y con la Action de la 0.16.0 fijada por commit, así que el gate que juzga este PR no es el código de este cambio: lo nuevo lo prueba la suite hasta que el pin suba a la release que lo incluya. La verificación de confinamiento es git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "La suite corrió solo en Windows, del lado del generador (987 pasados, 11 saltados) y del revisor, que informa los mismos 11 saltados. Los saltos son de la propia suite: un test de la receta que pide Linux o macOS, uno con un nombre de archivo que NTFS no admite, uno de permisos de ejecución que en Windows no aplica, cinco corridas reales con costo o que plantan archivos en el home real (se activan con variables de entorno) y tres que son el `index.json` de cada suite de vectores, que no es un vector. Linux y macOS los corre el CI de este PR. El typecheck del plano de evidencia no corrió; el cambio no toca ese directorio."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 711
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 5,
+      "pack_hash": "sha256:182d8aaad642e79dd4b4070758ca6c3207354cf48d76fd41d4187ed08f23194f",
+      "report_hash": "sha256:372f66ebdb621e3692be94f48fe9d696c5a1d2cacf533acf95d7d94cced957d9",
+      "reviewer_seconds": 252,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
