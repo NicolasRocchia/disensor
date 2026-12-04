@@ -24,7 +24,9 @@ Per PR:
       where each artifact qualifies for its own path and nobody ever saw the
       combined tree. So one artifact must qualify for every changed path the
       scope policy demands a review for. A path the policy exempts asks for no
-      declaration and does not unseat the witness either.
+      declaration and does not unseat the witness either. One that changed after
+      the review does, even if it went back to its state at the base and left the
+      diff of the PR: the tree that is merged is not the one reviewed.
   G8: evidence is append-only, and event ids are unique against history.
   G9: a declaration the PR adds states the current schema version. Superseded
       versions stay readable so history is never rewritten; that readability is
@@ -126,6 +128,7 @@ class Artifact:
     errors: list[str] = field(default_factory=list)
     changed_after: set[str] = field(default_factory=set)
     in_range: bool = False
+    reviewed_head: str = ""
     range_reason: str = ""
 
     @property
@@ -344,6 +347,41 @@ def classify_changes(
     return new_artifacts, mutations, ordinary
 
 
+def pr_declarations(artifacts: list[Artifact], new_paths: list[str], evidence_root: str, merge_base: str,
+                    head: str, repo_dir: Path) -> set[str]:
+    # Ademas de las nuevas, las que el PR agrego y saco antes del merge: es lo
+    # que se hace con una que quedo fuera de rango tras mergear el destino, y
+    # como no esta ni en la base ni en el head no toca el arbol que se mergea.
+    # Solo si lo que vio cada revision que la tiene detras era una declaracion:
+    # un JSON cualquiera bajo la evidencia puede ser algo que el codigo lee.
+    prefix = evidence_root + "/"
+    out = set(new_paths)
+    for path in set().union(*(a.changed_after for a in artifacts)) - out:
+        relative = path[len(prefix):] if path.startswith(prefix) else ""
+        if (relative and "/" not in relative and relative.endswith(".json")
+                and not gitctx.path_exists(merge_base, path, repo_dir)
+                and not gitctx.path_exists(head, path, repo_dir)
+                and all(_was_declaration(a.reviewed_head, path, repo_dir)
+                        for a in artifacts if path in a.changed_after)):
+            out.add(path)
+    return out
+
+
+def _was_declaration(rev: str, path: str, repo_dir: Path) -> bool:
+    entry = gitctx.tree_entry(rev, path, repo_dir)
+    if entry is None or entry[1] != "blob" or entry[0] not in ("100644", "100755"):
+        return False
+    try:
+        data = json.loads(gitctx.show_text(rev, path, repo_dir))
+    except (json.JSONDecodeError, gitctx.GitError, UnicodeDecodeError):
+        return False
+    if not isinstance(data, dict) or validate_artifact(data):
+        return False
+    event = data.get("event")
+    event_id = event.get("event_id") if isinstance(event, dict) else None
+    return is_canonical_uuid(event_id) and PurePosixPath(path).name == f"{event_id}.json"
+
+
 def check_range_membership(a: Artifact, merge_base: str, head: str, repo_dir: Path) -> None:
     """G5, for every gate and not only for diff.
 
@@ -378,6 +416,7 @@ def check_range_membership(a: Artifact, merge_base: str, head: str, repo_dir: Pa
                 f"({merge_base[:7]}): the diff that is going to be merged is not the one reviewed"
             )
             return
+    a.reviewed_head = reviewed_head
     a.changed_after = gitctx.changed_paths(reviewed_head, head, repo_dir)
     a.in_range = True
 
@@ -653,6 +692,7 @@ def review_requirement(directory, config_path, base, head, repo_dir: Path):
 
 def evaluate_coverage(
     artifacts: list[Artifact], ordinary: list[str], config: dict, evidence_root: str, config_path: str,
+    declarations: set[str],
 ) -> tuple[list[str], list[str], list[str]]:
     """G1, G6 and G7: every path covered, and somebody saw the whole final tree.
 
@@ -711,11 +751,28 @@ def evaluate_coverage(
         )
         return errors, notes, demanding
 
-    witnesses = [
-        a for a in usable
-        if a.gate in required_gates and a.in_range and not (set(demanding) & a.changed_after)
-    ]
-    if not witnesses:
+    # El testigo tiene que haber visto el arbol que se mergea, y una ruta que
+    # cambio despues de su ronda y volvio a la base ya no esta en `demanding`
+    # pero igual cambia ese arbol. Lo unico que se commitea despues sin
+    # cambiarlo son las declaraciones del PR.
+    declarations = set(declarations)
+
+    def changed_behind(a: Artifact) -> set[str]:
+        return {p for p in a.changed_after - declarations if accepts_for(p, scope, floor)[0]}
+
+    candidates = [a for a in usable if a.gate in required_gates and a.in_range]
+    witnesses = [a for a in candidates if not changed_behind(a)]
+    reverted = sorted({p for a in candidates for p in changed_behind(a) - set(ordinary)})
+    if not witnesses and reverted and not any(set(demanding) & a.changed_after for a in candidates):
+        shown = ", ".join(md_code(p) for p in reverted[:5])
+        more = f" and {len(reverted) - 5} more" if len(reverted) > 5 else ""
+        errors.append(
+            f"[G7] {shown}{more} changed after the review that would witness this PR "
+            f"({', '.join(a.event_id[:8] for a in candidates)}) and is back to its state at the "
+            "base, so it is not in the diff of the PR. The tree that is going to be merged is "
+            "not the one that was reviewed: one review has to reach the head."
+        )
+    elif not witnesses:
         errors.append(
             "[G7] no declaration saw the final tree of this PR. Coverage path by path is not "
             "enough: two side branches reviewed separately and then merged cover every path "
@@ -906,7 +963,8 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
 
     if required:
         coverage_errors, coverage_notes, _demanding = evaluate_coverage(
-            artifacts, ordinary, config, evidence_root, cfg_path
+            artifacts, ordinary, config, evidence_root, cfg_path,
+            pr_declarations(artifacts, new_paths, evidence_root, mb, head_oid, repo_dir),
         )
         gate_errors.extend(coverage_errors)
     else:

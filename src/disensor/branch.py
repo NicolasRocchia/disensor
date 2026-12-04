@@ -213,7 +213,10 @@ def _judge_merge(out: Coverage, oid: str, parents: list[str], when: datetime, su
         gate.judge_artifact(artifact, path, config, historical, mb, head, repo, current_schema=False)
         artifacts.append(artifact)
     usable = [a for a in artifacts if a.valid]
-    coverage_errors, _notes, _demanding = gate.evaluate_coverage(usable, ordinary, config, evidence_root, config_path)
+    coverage_errors, _notes, _demanding = gate.evaluate_coverage(
+        usable, ordinary, config, evidence_root, config_path,
+        gate.pr_declarations(artifacts, new_paths, evidence_root, mb, head, repo),
+    )
     if requirement.code == "no_common_gate":
         errors.insert(0, requirement.reason)
     rejected = [a for a in artifacts if not a.valid]

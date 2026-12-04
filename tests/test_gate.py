@@ -325,6 +325,116 @@ def test_a_floor_path_changed_after_the_review_is_never_exempt(repo, capsys):
     assert "[G6]" in text and "[G7]" in text
 
 
+def _reviewed_with_hardened_auth(repo) -> tuple[str, str]:
+    repo.write("src/auth.py", "weak")
+    base = repo.commit("auth")
+    repo.write("src/app.py", "endpoint")
+    repo.write("src/auth.py", "hardened")
+    reviewed = repo.commit("feat: endpoint and hardened auth")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    return base, reviewed
+
+
+def test_a_path_reverted_after_the_review_loses_the_witness(repo, capsys):
+    """(used to pass) `auth.py` salia del rango y nadie miraba que habia cambiado."""
+    base, _ = _reviewed_with_hardened_auth(repo)
+    repo.write("src/auth.py", "weak")
+    head = repo.commit("revert auth")
+    assert repo.run(base, head) == 1
+    text = out(capsys)
+    assert "[G7]" in text and "back to its state at the base" in text and "`src/auth.py`" in text
+    assert "[G6]" not in text
+
+
+def test_a_review_of_the_head_rescues_a_pr_with_a_reverted_path(repo, capsys):
+    base, _ = _reviewed_with_hardened_auth(repo)
+    repo.write("src/auth.py", "weak")
+    reverted = repo.commit("revert auth")
+    repo.artifact("diff", head=reverted, base=base)
+    head = repo.commit("docs(residue) again")
+    assert repo.run(base, head) == 0
+
+
+def test_an_exempt_path_reverted_after_the_review_keeps_the_witness(repo, capsys):
+    repo.config(EXEMPT_CHANGELOG)
+    repo.write("CHANGELOG.md", "old")
+    base = repo.commit("chore: scope")
+    repo.write("src/app.py", "reviewed")
+    repo.write("CHANGELOG.md", "new")
+    reviewed = repo.commit("feat")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    repo.write("CHANGELOG.md", "old")
+    head = repo.commit("chore: changelog back")
+    assert repo.run(base, head) == 0
+
+
+def test_a_declaration_of_the_pr_withdrawn_after_the_last_review_keeps_the_witness(repo, capsys):
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/app.py", "first")
+    first = repo.commit("feat")
+    old = repo.artifact("diff", head=first, base=base)
+    repo.commit("docs(residue) first")
+    repo.write("src/app.py", "second")
+    second = repo.commit("feat again")
+    repo.artifact("diff", head=second, base=base)
+    repo.commit("docs(residue) second")
+    repo.git("rm", "-q", old)
+    head = repo.commit("docs(residue): the first one goes")
+    assert repo.run(base, head) == 0
+
+
+def test_code_in_the_evidence_directory_removed_after_the_review_loses_the_witness(repo, capsys):
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/app.py", "reviewed")
+    repo.write(".residue/helper.py", "guard()")
+    reviewed = repo.commit("feat with a helper")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    repo.git("rm", "-q", ".residue/helper.py")
+    head = repo.commit("helper gone")
+    assert repo.run(base, head) == 1
+    assert "`.residue/helper.py`" in out(capsys)
+
+
+@pytest.mark.parametrize("retirado", ["configuracion", "otro_nombre", "invalida"])
+def test_a_json_withdrawn_from_the_evidence_that_was_no_declaration_loses_the_witness(retirado, repo, capsys):
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/app.py", "auth = load('.residue/security.json')")
+    if retirado == "configuracion":
+        path = ".residue/security.json"
+        repo.write(path, '{"auth": true}')
+    elif retirado == "otro_nombre":
+        path = repo.artifact("diff", head=base, base=base, name="copia")
+    else:
+        evento = "0badc0de-1a2b-4c3d-8e5f-6a7b8c9d0e1f"
+        path = f".residue/{evento}.json"
+        repo.write(path, json.dumps({"event": {"event_id": evento}, "auth": True}))
+    reviewed = repo.commit("feat that reads a file of the evidence")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    repo.git("rm", "-q", path)
+    head = repo.commit("the file goes")
+    assert repo.run(base, head) == 1
+    text = out(capsys)
+    assert "[G7]" in text and f"`{path}`" in text
+
+
+def test_a_workflow_restored_after_the_review_loses_the_witness(repo, capsys):
+    repo.write(".github/workflows/ci.yml", "on: pull_request")
+    base = repo.commit("ci")
+    repo.write("src/app.py", "reviewed")
+    repo.write(".github/workflows/ci.yml", "on: [pull_request, push]")
+    reviewed = repo.commit("feat and ci")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    repo.write(".github/workflows/ci.yml", "on: pull_request")
+    head = repo.commit("ci back")
+    assert repo.run(base, head) == 1
+    assert "`.github/workflows/ci.yml`" in out(capsys)
+
+
 def test_scope_cannot_lower_the_floor_on_workflows(repo, capsys):
     """The artifact is the gate the relaxed policy accepts, so only the floor can reject it."""
     repo.config({**CONFIG, "gate": {"scope": [
