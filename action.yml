@@ -6,7 +6,7 @@ branding:
   color: 'orange'
 inputs:
   github-token:
-    description: 'Token to post the comment on the PR.'
+    description: 'Token to read the PR and the tip of its target branch, and to post the comment on the PR.'
     required: false
     default: ${{ github.token }}
   directory:
