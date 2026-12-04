@@ -742,6 +742,58 @@ def test_reviewed_commit_outside_the_pr_fails(repo, capsys):
     assert "[G5]" in out(capsys)
 
 
+# --- submodules ---------------------------------------------------------------
+
+def _submodule_with_ignore_all(repo, tmp_path_factory) -> tuple[Repo, str]:
+    sub = Repo(tmp_path_factory.mktemp("sub"))
+    sub.write("lib.py", "ok")
+    sub.commit("base")
+    repo.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.path.as_posix(), "lib")
+    repo.git("config", "-f", ".gitmodules", "submodule.lib.ignore", "all")
+    return sub, repo.commit("submodule with ignore = all")
+
+
+def _move_gitlink(repo, sub, content: str) -> str:
+    # Sin `add -A`: con ignore = all, git devolveria el gitlink al commit del checkout.
+    sub.write("evil.py", content)
+    moved = sub.commit("move")
+    repo.git("update-index", "--cacheinfo", f"160000,{moved},lib")
+    repo.git("commit", "-q", "-m", "move the gitlink")
+    return repo.git("rev-parse", "HEAD")
+
+
+def test_a_gitlink_move_hidden_by_ignore_all_needs_a_declaration(repo, tmp_path_factory, capsys):
+    """(used to pass) git lee `ignore = all` del .gitmodules del checkout, no de
+    los commits comparados."""
+    sub, base = _submodule_with_ignore_all(repo, tmp_path_factory)
+    head = _move_gitlink(repo, sub, "evil()")
+    assert repo.run(base, head) == 1
+    assert "[G1]" in out(capsys)
+
+
+def test_a_declared_gitlink_move_passes_and_the_inline_diff_shows_both_commits(repo, tmp_path_factory):
+    from disensor.gitctx import diff_bytes
+
+    sub, base = _submodule_with_ignore_all(repo, tmp_path_factory)
+    moved = _move_gitlink(repo, sub, "evil()")
+    path = repo.artifact("diff", head=moved, base=base)
+    repo.git("add", path)
+    repo.git("commit", "-q", "-m", "docs(residue)")
+    assert repo.run(base, repo.git("rev-parse", "HEAD")) == 0
+    assert diff_bytes(base, moved, repo.path).count(b"Subproject commit") == 2
+
+
+def test_a_gitlink_moved_after_the_review_makes_the_declaration_stale(repo, tmp_path_factory, capsys):
+    sub, base = _submodule_with_ignore_all(repo, tmp_path_factory)
+    reviewed = _move_gitlink(repo, sub, "reviewed()")
+    path = repo.artifact("diff", head=reviewed, base=base)
+    repo.git("add", path)
+    repo.git("commit", "-q", "-m", "docs(residue)")
+    head = _move_gitlink(repo, sub, "evil()")
+    assert repo.run(base, head) == 1
+    assert "[G6]" in out(capsys)
+
+
 # --- configuration ------------------------------------------------------------
 
 @pytest.mark.parametrize("directory", ["", ".", "/abs", "../escape", "a/../.."])

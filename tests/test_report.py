@@ -657,6 +657,26 @@ def test_the_footer_names_the_repository_of_the_directory_not_the_one_the_comman
     assert "Generado desde <code>suelto</code> " in page and "en el commit" not in page
 
 
+def test_the_footer_counts_a_submodule_moved_under_the_directory_even_with_ignore_all(tmp_path):
+    from disensor.report import describe_source
+
+    git = lambda cwd, *a: subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, check=True)
+    sub, repo = tmp_path / "sub", tmp_path / "repo"
+    git_repo(sub)
+    write(sub, "lib.py", "ok")
+    commit_all(sub, "base")
+    git_repo(repo)
+    write(repo / ".residue", "a.json", example("example_2_diff_gate.json"))
+    commit_all(repo, "base")
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.as_posix(), ".residue/lib")
+    git(repo, "config", "-f", ".gitmodules", "submodule..residue/lib.ignore", "all")
+    commit_all(repo, "submodule")
+    write(repo / ".residue" / "lib", "moved.py", "x")
+    git(repo / ".residue" / "lib", "add", "-A")
+    git(repo / ".residue" / "lib", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "move")
+    assert describe_source(repo / ".residue").uncommitted == 1
+
+
 def test_a_destination_git_tracks_is_never_overwritten(tmp_path, monkeypatch, capsys):
     """El informe es derivado y nunca versionado: un --out equivocado no se
     lleva un archivo trackeado."""

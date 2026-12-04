@@ -64,9 +64,15 @@ def _git(args: list[str], cwd: Path) -> str:
     return r.stdout
 
 
+# git toma `submodule.<nombre>.ignore` del .gitmodules del checkout, no de los
+# commits comparados: con `ignore = all` en la base, un PR que solo mueve un
+# gitlink no cambiaba ninguna ruta y el gate daba verde sin declaracion.
+SUBMODULES_VISIBLE = "--ignore-submodules=none"
+
 DIFF_ARGS = [
     "-c", "core.quotepath=true",
-    "diff-tree", "-p", "--unified=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M",
+    "diff-tree", "-p", SUBMODULES_VISIBLE, "--unified=3", "--no-color", "--no-ext-diff",
+    "--no-textconv", "-M",
 ]
 DIFF_ENV_DROPPED = ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")
 
@@ -163,7 +169,7 @@ def changed_status(a: str, b: str, cwd: Path) -> dict[str, str]:
     artifact.
     """
     fields = _git_z(
-        ["--literal-pathspecs", "diff", "--no-renames", "--name-status", "-z", f"{a}..{b}"],
+        ["--literal-pathspecs", "diff", SUBMODULES_VISIBLE, "--no-renames", "--name-status", "-z", f"{a}..{b}"],
         cwd,
     )
     out: dict[str, str] = {}
@@ -184,7 +190,10 @@ def changed_paths(a: str, b: str, cwd: Path) -> set[str]:
     path in its final state" needs to mean.
     """
     return set(
-        _git_z(["--literal-pathspecs", "diff", "--no-renames", "--name-only", "-z", f"{a}..{b}"], cwd)
+        _git_z(
+            ["--literal-pathspecs", "diff", SUBMODULES_VISIBLE, "--no-renames", "--name-only", "-z", f"{a}..{b}"],
+            cwd,
+        )
     )
 
 

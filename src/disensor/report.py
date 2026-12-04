@@ -1901,7 +1901,8 @@ def describe_source(directory: Path, since: date | None = None, total: int | Non
     try:
         commit = gitctx._git(["rev-parse", "--short", "HEAD"], source_root).strip() or None
         status = gitctx.run_git(
-            ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", rel], source_root,
+            ["status", "--porcelain=v1", "-z", "--untracked-files=all", gitctx.SUBMODULES_VISIBLE, "--", rel],
+            source_root,
         )
         if status.returncode == 0:
             uncommitted = len([f for f in status.stdout.split("\0") if f])
