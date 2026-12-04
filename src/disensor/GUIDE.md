@@ -259,9 +259,13 @@ What the runner can time is the reviewer alone: `disensor new --round` carries
 that as `reviewer_seconds` under `extensions["dev.disensor.round"]`, the wall
 time of the attempt that produced the report. It is a floor of
 `extra_time_sec`, not a value for it: copying it there would declare that the
-cycle cost what the reviewer cost. `token_cost` is filled only from what the
-reviewer or the generator reported; no recipe in the catalog reports it today,
-so it stays manual. "Count, do not estimate" applies to both.
+cycle cost what the reviewer cost. A value below it usually means that only
+what came after the round was counted: `disensor validate` and the gate warn
+when `extra_time_sec` is less than `reviewer_seconds`, and still accept the
+declaration, because the extension space is not part of the protocol and no
+rule reads it. `token_cost` is filled only from what the reviewer or the
+generator reported; no recipe in the catalog reports it today, so it stays
+manual. "Count, do not estimate" applies to both.
 
 ## Minimized profile
 

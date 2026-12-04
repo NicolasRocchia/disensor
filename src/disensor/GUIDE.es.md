@@ -264,9 +264,13 @@ runner sí puede medir es al revisor solo: `disensor new --round` lo lleva como
 `reviewer_seconds` bajo `extensions["dev.disensor.round"]`, el tiempo de pared
 del intento que produjo el informe. Es un piso de `extra_time_sec`, no un valor
 para él: copiarlo ahí declararía que el ciclo costó lo que costó el revisor.
-`token_cost` se llena solo con lo que el revisor o el generador reportaron;
-ninguna receta del catálogo lo reporta hoy, así que queda a mano. "Contá, no
-estimes" vale para los dos.
+Un valor por debajo suele querer decir que se contó solo lo posterior a la
+ronda: `disensor validate` y el gate avisan cuando `extra_time_sec` es menor
+que `reviewer_seconds`, y aceptan la declaración igual, porque el espacio de
+extensiones no es parte del protocolo y ninguna regla lo lee. `token_cost` se
+llena solo con lo que el revisor o el generador reportaron; ninguna receta del
+catálogo lo reporta hoy, así que queda a mano. "Contá, no estimes" vale para
+los dos.
 
 ## Perfil minimizado
 
