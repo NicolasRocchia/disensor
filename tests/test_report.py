@@ -38,6 +38,7 @@ from disensor.report import (
     STATE_NAME,
     E,
     Source,
+    report_mode,
     aggregate,
     build_html,
     group_repository,
@@ -738,19 +739,66 @@ def test_a_failed_write_leaves_the_previous_report_intact(tmp_path, monkeypatch)
     no deja un archivo truncado que no es ni el viejo ni el nuevo."""
     out = tmp_path / "informe.html"
     write_html(out, "<p>viejo</p>")
-    original = Path.write_bytes
+    original = os.fdopen
 
-    def disk_full(self, data):
-        if self.name.endswith(".tmp"):
-            original(self, data[: len(data) // 2])
+    class DiscoLleno:
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.f.close()
+
+        def write(self, data):
+            self.f.write(data[: len(data) // 2])
             raise OSError(28, "No space left on device")
-        return original(self, data)
 
-    monkeypatch.setattr(Path, "write_bytes", disk_full)
+    monkeypatch.setattr(os, "fdopen", lambda fd, mode: DiscoLleno(original(fd, mode)))
     with pytest.raises(OSError):
         write_html(out, "<p>nuevo y mucho mas largo que el anterior</p>")
     assert out.read_text(encoding="utf-8") == "<p>viejo</p>"
-    assert not list(tmp_path.glob("*.tmp"))
+    assert [p.name for p in tmp_path.iterdir()] == ["informe.html"]
+
+
+@pytest.mark.parametrize("plantado", ["archivo", "enlace"])
+def test_a_file_waiting_next_to_the_report_is_not_written_through(tmp_path, plantado):
+    out = tmp_path / "informe.html"
+    ajeno = tmp_path / "ajeno.txt"
+    ajeno.write_text("ajeno", encoding="utf-8")
+    al_lado = tmp_path / "informe.html.tmp"
+    if plantado == "archivo":
+        al_lado.write_text("ajeno", encoding="utf-8")
+    else:
+        try:
+            al_lado.symlink_to(ajeno)
+        except OSError:
+            pytest.skip("this machine does not let the test create a symbolic link")
+    write_html(out, "<p>nuevo</p>")
+    assert out.read_text(encoding="utf-8") == "<p>nuevo</p>" and not out.is_symlink()
+    assert al_lado.read_text(encoding="utf-8") == "ajeno"
+    assert ajeno.read_text(encoding="utf-8") == "ajeno"
+
+
+def test_a_report_written_again_keeps_the_mode_it_had(tmp_path):
+    out = tmp_path / "informe.html"
+    write_html(out, "<p>viejo</p>")
+    os.chmod(out, 0o444)
+    try:
+        assert report_mode(out) == 0o444
+    finally:
+        os.chmod(out, 0o644)
+    if os.name != "nt":
+        os.chmod(out, 0o644)
+        write_html(out, "<p>nuevo</p>")
+        assert out.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_new_report_gets_the_mode_the_umask_leaves():
+    mascara = os.umask(0)
+    os.umask(mascara)
+    assert report_mode(Path("no-existe") / "informe.html") == 0o666 & ~mascara
 
 
 # --- the consent behind the round (#84) ----------------------------------------
