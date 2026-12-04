@@ -11,6 +11,54 @@ oración cierra con punto, y las referencias a secciones del README pasaron a
 ser enlaces. Las versiones que ese párrafo no describía (0.9.1, 0.6.5, 0.6.2,
 0.3.0 y 0.1.0) no tienen entrada, y no hubo 0.8.0.
 
+## 0.17.0 (2026-12-04)
+
+Esta versión endurece el gate, el paquete y la ronda, todavía sobre
+residue/v0.4 ([#194](https://github.com/NicolasRocchia/disensor/pull/194)). En
+el gate, un gitlink cuenta como cambio aunque el `.gitmodules` del checkout
+diga `ignore = all`, y el hash declarado se resuelve como objeto y nunca como
+ref. El testigo de integración de G7 pide que una revisión haya visto el árbol
+que se mergea: una ruta que exige revisión y cambió después de la ronda le
+quita el testigo aunque haya vuelto a su estado en la base, y una declaración
+que el pull request agregó y retiró después no cuenta, siempre que en el
+commit revisado fuera una declaración válida con el nombre de su `event_id`.
+Las lecturas de git del gate y de la ronda no usan refs de reemplazo ni
+grafts. En un evento `pull_request`, la base que se juzga es la punta actual
+de la rama destino, leída de la API de GitHub, y no la del evento, que un
+re-run reusa tal como estaba; el comentario del gate solo se actualiza si el
+pull request sigue en el head juzgado, y una mención en texto libre del
+comentario no notifica a nadie. Una ausencia declarada que trae ítems los
+muestra, en el comentario y en el informe. En el paquete, si git muestra como
+binario un archivo cuyo contenido es texto, el diff viaja adentro del paquete
+para todos los revisores, armado sin los atributos del repositorio; el paquete
+lista cada archivo que llega como marcador binario, con los objetos de los dos
+lados, y `new --round` agrega un `execution_gap` con `FILL_IN` para que alguien
+diga si se leyeron. El comando del revisor agéntico compara los dos commits
+sin recalcular la merge-base, y cada intento del revisor corre desde un
+directorio nuevo y privado. El informe se escribe al lado y se reemplaza,
+conservando su modo. Los inputs de la Action llegan al script por el entorno.
+El workflow que escribe `init` corre también con `edited`, para que el gate
+vuelva a correr cuando cambia la base del pull request, y lleva `concurrency`;
+`init` y `init --upgrade` avisan, sin reescribirlo, cuando un workflow que ya
+existe no corre con `edited` o cuando el job del gate lleva `if:`, `needs:` o
+`continue-on-error:`. El auto-gate de este repositorio pasa a
+`.github/workflows/disensor.yml`. Qué cambia para quien la usa: en un evento
+`pull_request` sin `--base` explícito, el gate necesita `GITHUB_TOKEN` con
+`pull-requests: read` y `contents: read`, y sin token, o si la API no
+contesta, sale con 6; el workflow que escribe `init` ya da esos permisos, pero
+uno propio que le pase a la Action un token vacío o sin permiso para leer
+pull requests deja de juzgar. Una ronda cuyo rango tiene texto que git muestra
+como binario pide git 2.41 o posterior, y con uno más viejo se niega y nombra
+los archivos. El resultado de la ronda pasa a `disensor/round-result/v6`, y
+`new --round` sigue leyendo v4 y v5. Como cambió el comando que lleva el
+paquete de diff, el `pack_hash` de una ronda de diff sobre el mismo rango no
+coincide con el de la 0.16.0; el `prompt_hash` de las tres consignas no
+cambió. Un pull request que, después de la ronda, devuelve a su estado en la
+base una ruta que exige revisión ahora necesita otra ronda. Un workflow que
+`init` escribió antes de esta versión no gana `edited` ni `concurrency`,
+porque `init` no reescribe un workflow que existe, y `disensor init --upgrade`
+lo avisa. El bloque del runbook que escribe `init` no cambió.
+
 ## 0.16.0 (2026-11-18)
 
 Esta versión cierra los once bugs que dejó un repaso de la herramienta el 9 de
