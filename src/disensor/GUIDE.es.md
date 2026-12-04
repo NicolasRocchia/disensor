@@ -64,6 +64,16 @@ que lo usa, y `new --round` lo lleva como `consent` bajo
 `extensions["dev.disensor.round"]`. Es lo que vio el proceso, no quién lo
 tipeó.
 
+Cuando git mostró archivos de una ronda diff como binarios, el revisor recibió
+una línea de marcador por cada uno en lugar de su contenido, y su paquete los
+listó con los objetos de los dos lados. `new --round` agrega entonces un ítem
+`execution_gap` cuyo `FILL_IN` los nombra. Si el revisor leyó los dos lados de
+cada uno, borrá el ítem; si no, dejalo y decí qué quedó sin leer. En el perfil
+minimizado el `FILL_IN` no los nombra (están en `observed.binary_files` del
+resultado) y el ítem no lleva descripción: sacala y dejá el ítem sin ella. Es un
+recordatorio que bloquea la validación hasta que alguien decida, no un control
+por ruta: nada verifica si el revisor los abrió.
+
 Declará lo que pasó, no lo que debería haber pasado. Un evento sin hallazgos y
 con una declaración expresa de ausencia es un dato válido, no un fracaso.
 

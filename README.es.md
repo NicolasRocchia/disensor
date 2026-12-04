@@ -245,6 +245,8 @@ jobs:
 
 El gate valida las declaraciones que **el PR agrega**, aplica la política y publica el resultado como comentario (se actualiza en el lugar en cada push). Todo lo que decide sale de objetos de git en el rango `merge-base..head`, nunca del working tree: en un evento `pull_request` el checkout deja el merge commit sintético mientras `head.sha` apunta al head real, así que leer del disco clasificaría un árbol y validaría otro. Los cuatro `types` están a propósito: con `edited`, cambiar la base del PR vuelve a correr el gate, y sin él el check queda verde desde la base vieja. No lo filtres con `if:`: para un required check, un job salteado cuenta como aprobado.
 
+La base que juzga no es la del evento. Un re-run reusa el evento tal como estaba, base incluida, así que en un evento `pull_request` el gate le pide a la API de GitHub el pull request como está ahora y después la punta de la rama a la que apunta, y juzga esa punta. Para eso necesita `GITHUB_TOKEN` con `pull-requests: read` y `contents: read`, que el workflow que escribe `disensor init` da y la Action pasa; si la API no se puede leer, se niega o contesta por otro pull request u otra rama, el gate sale con `6`, y si esa punta no está en el checkout (el destino se movió después del fetch) sale con `6` y pide otra corrida. Con `--base` explícito no pregunta nada. Solo una corrida sobre el head actual actualiza el comentario: el head se mira justo antes de escribir, y una corrida sobre un head anterior lo dice en el resumen del job y no toca el comentario. Mirar y escribir son dos llamadas, así que un push entre las dos todavía puede dejar el comentario un head atrás; el veredicto es el required check, no el comentario. Lo que no está probado en GitHub es qué check cuenta un required check cuando se vuelve a correr una corrida vieja después de que terminó una más nueva.
+
 ## La ronda orquestada
 
 La ronda era la parte que se hacía a mano: empaquetar el material, entregárselo
@@ -328,6 +330,24 @@ comandos (32 767 caracteres en Windows, comillas incluidas), y en Windows un
 lanzador `.cmd` o `.bat` no lo recibe nunca, porque cmd.exe corta un argumento
 en su primer salto de línea. Un revisor que no entra se saltea y la cadena
 sigue; si no entra ninguno, la ronda sale con `4` y dice por qué.
+
+**Lo que git muestra como binario.** Un archivo que git muestra como binario le
+llega al revisor como una línea de marcador, sin su contenido. El paquete lista
+cada uno de esos archivos del rango con los objetos de los dos lados, para que
+el revisor los lea desde el checkout con `git --no-replace-objects cat-file -p`
+o los informe como gap, y `disensor new --round` agrega un ítem `execution_gap` con un `FILL_IN`
+que no deja validar la declaración hasta que alguien diga si se leyeron. Cuando
+git muestra un archivo como binario y sus primeros 8000 bytes no tienen ningún
+NUL, lo decidió otra cosa que su contenido, como los atributos del propio
+repositorio (`-diff`, `binary`, un driver de diff): entonces el diff viaja
+adentro del paquete para todo revisor, el agéntico incluido, armado sin los
+atributos del repositorio, y eso pide git 2.41 o posterior; con un git más viejo
+la ronda y `pack` se niegan y nombran los archivos. El comando que recibe el
+revisor agéntico compara los dos commits sin recalcular la merge-base, no lee
+refs de reemplazo, ni diff externo, ni textconv, y un
+NUL del diff viaja escapado. Dos cosas quedan fuera de alcance: de un archivo en
+Git LFS el rango tiene un puntero, y de un submódulo un id de commit, así que el
+revisor no ve ni el contenido ni el código.
 
 **Qué corre solo y dónde aparecés vos.** El runner le pregunta a la política si
 hace falta una ronda (un cambio que solo toca rutas exentas no gasta un token),

@@ -327,6 +327,23 @@ with `edited`, changing the base of the PR runs the gate again, and without it
 the check stays green from the old base. Do not filter it with `if:`: a skipped
 job counts as passed for a required check.
 
+The base it judges is not the one in the event. A re-run reuses the event as it
+was, base included, so on a `pull_request` event the gate asks the GitHub API
+for the pull request as it is now and then for the tip of the branch it
+targets, and judges that tip. That takes `GITHUB_TOKEN` with
+`pull-requests: read` and `contents: read`, which the workflow `disensor init`
+writes grants and the Action passes; if the API cannot be read, refuses, or
+answers for another pull request or another branch, the gate exits with `6`,
+and if that tip is not in the checkout (the target moved after the fetch) it
+exits with `6` and asks for another run. With an explicit `--base` it asks
+nothing. Only a run on the current head updates the comment: the head is
+checked right before writing, and a run on an older head says so in its job
+summary and leaves the comment alone. The check and the write are two calls,
+so a push between them can still leave the comment one head behind; the
+required check is the verdict, not the comment. What has not been tested on
+GitHub is which check a required check counts when an older run is re-run after
+a newer one finished.
+
 ## The orchestrated round
 
 The round used to be the part you did by hand: package the material, hand it to
@@ -410,6 +427,23 @@ quoting included), and on Windows a `.cmd` or `.bat` launcher never gets it,
 because cmd.exe cuts an argument at its first line break. A reviewer that does
 not fit is skipped and the chain moves on; if none fits, the round exits with
 `4` and says why.
+
+**What git shows as binary.** A file git shows as binary reaches the reviewer as
+one marker line, without its content. The package lists every such file of the
+range with the objects of both sides, so the reviewer can read them from the
+checkout with `git --no-replace-objects cat-file -p` or report them as a gap, and `disensor new
+--round` adds an `execution_gap` item with a `FILL_IN` that keeps the
+declaration from validating until someone says whether they were read. When git
+shows a file as binary and its first 8000 bytes hold no NUL, something other
+than its content decided it, such as the repository's own attributes (`-diff`,
+`binary`, a diff driver): then the diff travels inside the package for every
+reviewer, the agentic one included, made without the repository's attributes,
+which takes git 2.41 or later; with an older git the round and `pack` refuse and
+name the files. The command the agentic reviewer is given compares the two
+commits without recomputing the merge base, reads no replace refs, no external
+diff and no textconv, and a NUL in the diff travels escaped. Two
+things stay out of reach: of a file in Git LFS the range holds a pointer, and of
+a submodule a commit id, so the reviewer sees neither the content nor the code.
 
 **What runs alone, and where you come in.** The runner asks the policy whether a
 round is required at all (a change that only touches exempt paths does not spend
