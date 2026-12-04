@@ -12,6 +12,7 @@ never textually equal to a full merge-base.
 """
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -28,7 +29,14 @@ from . import programs
 # que lo trata como ruta como en el que lo trata como booleano. Los dos llegan
 # a los submodulos: el flag por GIT_OPTIONAL_LOCKS y `-c` por
 # GIT_CONFIG_PARAMETERS.
-READ_ONLY = ["--no-optional-locks", "-c", "core.fsmonitor="]
+# Un `refs/replace` o un `info/grafts` local hace que un hash declarado lea otro
+# contenido u otra historia, con `git status` limpio. El flag no apaga los
+# grafts: eso lo hace GIT_GRAFT_FILE, en `run_git`, y leer ese archivo vacio
+# hace que git avise en cada llamada que los grafts estan deprecados.
+READ_ONLY = [
+    "--no-optional-locks", "--no-replace-objects",
+    "-c", "core.fsmonitor=", "-c", "advice.graftFileDeprecated=false",
+]
 
 
 class GitError(Exception):
@@ -49,13 +57,19 @@ def run_git(
     decides what one means. `without` names variables of the user's
     environment this call must not inherit.
     """
+    return subprocess.run(
+        [programs.require("git"), *READ_ONLY, *args],
+        capture_output=True, text=text, cwd=cwd, check=False, env=_git_env(without),
+    )
+
+
+def _git_env(without: tuple[str, ...]) -> dict[str, str]:
     env = programs.child_env()
     fuera = {nombre.upper() for nombre in without}
     env = {k: v for k, v in env.items() if k.upper() not in fuera}
-    return subprocess.run(
-        [programs.require("git"), *READ_ONLY, *args],
-        capture_output=True, text=text, cwd=cwd, check=False, env=env,
-    )
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    env["GIT_GRAFT_FILE"] = os.devnull
+    return env
 
 
 def _git(args: list[str], cwd: Path) -> str:

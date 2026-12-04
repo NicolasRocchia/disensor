@@ -966,6 +966,32 @@ def test_a_gitlink_moved_after_the_review_makes_the_declaration_stale(repo, tmp_
     assert "[G6]" in out(capsys)
 
 
+# --- replacement objects and grafts -------------------------------------------
+
+def test_a_replace_ref_does_not_hide_an_undeclared_change(repo, capsys):
+    """(used to pass) con el head reemplazado por la base, git no veia ningun cambio."""
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/evil.py", "undeclared")
+    head = repo.commit("feat undeclared")
+    repo.git("replace", head, base)
+    assert repo.git("diff-tree", "--name-only", "-r", base, head) == ""
+    assert repo.run(base, head) == 1
+    assert "[G1]" in out(capsys)
+
+
+def test_a_graft_does_not_rewrite_the_ancestry_the_gate_reads(repo):
+    from disensor.gitctx import is_ancestor
+
+    root = repo.git("rev-parse", "HEAD")
+    repo.write("src/a.py", "one")
+    repo.commit("one")
+    repo.write("src/a.py", "two")
+    tip = repo.commit("two")
+    (repo.path / ".git" / "info").mkdir(exist_ok=True)
+    (repo.path / ".git" / "info" / "grafts").write_text(f"{tip}\n", encoding="utf-8")
+    assert is_ancestor(root, tip, repo.path)
+
+
 # --- configuration ------------------------------------------------------------
 
 @pytest.mark.parametrize("directory", ["", ".", "/abs", "../escape", "a/../.."])
