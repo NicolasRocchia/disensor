@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from disensor import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -422,6 +424,38 @@ def test_the_release_builds_from_a_hashed_lock():
         assert requerido.specifier.contains(fijados[requerido.name]), (
             f"{requerido.name}=={fijados[requerido.name]} no cumple {requerido}"
         )
+
+
+def run_scripts(texto: str) -> list[list[str]]:
+    scripts, actual = [], None
+    for linea in texto.splitlines():
+        m = re.match(r"^(\s*)(?:-\s+)?run:(.*)$", linea)
+        if m:
+            actual = (len(m.group(1)), [m.group(2)])
+            scripts.append(actual[1])
+            continue
+        if actual and (not linea.strip() or len(linea) - len(linea.lstrip()) > actual[0]):
+            actual[1].append(linea)
+        else:
+            actual = None
+    return scripts
+
+
+@pytest.mark.parametrize("paso", [
+    '      run: echo "${{ inputs.config }}"',
+    "      run: >\n        echo ${{ inputs.directory }}",
+    "      - run: |-\n          echo ${{ github.event.pull_request.title }}",
+])
+def test_the_scan_of_run_values_sees_every_form(paso):
+    assert any("${{" in linea for script in run_scripts(f"steps:\n{paso}\n") for linea in script)
+
+
+def test_no_run_of_the_action_pastes_an_expression_into_its_script():
+    scripts = run_scripts((ROOT / "action.yml").read_text(encoding="utf-8"))
+    assert len(scripts) >= 2, "action.yml no tiene los run que este test mira"
+    for script in scripts:
+        for linea in script:
+            assert "${{" not in linea, f"una expresion pegada en el script: {linea.strip()!r}"
 
 
 def test_the_action_installs_from_the_hashed_lock_into_its_own_venv():
