@@ -75,9 +75,18 @@ def _plain(s: str, brackets: bool = False) -> str:
             out.append("\\:")
         elif ch == "." and s[max(0, i - 3):i].lower() == "www":
             out.append("\\.")
+        elif ch == "@" and _ascii_word(nxt, underscore=False) and not _ascii_word(prev):
+            # Una mencion notifica a esa persona cada vez que el gate comenta,
+            # y la barra no la corta (medido). Despues de una letra o un numero
+            # ASCII, o de `_`, GitHub no la arma: un correo queda como esta.
+            out.append("<span>@</span>")
         else:
             out.append(ch)
     return "".join(out)
+
+
+def _ascii_word(ch: str, underscore: bool = True) -> bool:
+    return bool(ch) and ch.isascii() and (ch.isalnum() or (underscore and ch == "_"))
 
 
 def _line(s: str) -> str:
