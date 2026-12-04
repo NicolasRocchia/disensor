@@ -742,6 +742,68 @@ def test_reviewed_commit_outside_the_pr_fails(repo, capsys):
     assert "[G5]" in out(capsys)
 
 
+def test_a_tag_named_like_the_abbreviated_head_does_not_revive_a_stale_declaration(repo, capsys):
+    """(used to pass) rev-parse prefiere un ref al prefijo de un objeto."""
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/app.py", "reviewed")
+    code = repo.commit("feat")
+    repo.artifact("diff", head=code[:7], base=base)
+    repo.commit("docs(residue)")
+    repo.write("src/app.py", "changed after the review")
+    head = repo.commit("after the review")
+    assert repo.run(base, head) == 1
+    out(capsys)
+    repo.git("tag", code[:7], head)
+    assert repo.run(base, head) == 1
+    assert "[G6]" in out(capsys)
+
+
+def test_a_tag_named_like_the_abbreviated_base_does_not_stand_in_for_the_merge_base(repo, capsys):
+    """(used to pass)"""
+    base = repo.git("rev-parse", "HEAD")
+    repo.git("checkout", "-q", "-b", "side")
+    repo.write("side.txt", "unrelated")
+    side = repo.commit("side commit")
+    repo.git("checkout", "-q", "main")
+    repo.write("src/app.py", "code")
+    code = repo.commit("feat")
+    repo.artifact("diff", head=code, base=side[:7])
+    head = repo.commit("docs(residue)")
+    repo.git("tag", side[:7], base)
+    assert repo.run(base, head) == 1
+    assert "[G5]" in out(capsys)
+
+
+def test_an_abbreviated_hash_two_commits_share_names_neither_even_with_a_tag(repo):
+    """Exigir que el commit resuelto empiece con lo declarado no alcanza: dos
+    commits pueden compartir siete caracteres, y el tag elegia cualquiera."""
+    import hashlib
+
+    from disensor.gitctx import GitError, resolve_declared_commit
+
+    empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    seen: dict[str, tuple[str, bytes]] = {}
+    for i in range(1_000_000):
+        body = f"tree {empty_tree}\nauthor t <t@x> 0 +0000\ncommitter t <t@x> 0 +0000\n\nm{i}\n".encode()
+        oid = hashlib.sha1(b"commit %d\0" % len(body) + body).hexdigest()
+        if oid[:7] in seen:
+            pair = [seen[oid[:7]], (oid, body)]
+            break
+        seen[oid[:7]] = (oid, body)
+    for oid, body in pair:
+        written = subprocess.run(
+            ["git", "hash-object", "-t", "commit", "-w", "--stdin"],
+            cwd=repo.path, input=body, capture_output=True, check=True,
+        ).stdout.decode().strip()
+        assert written == oid
+    (first, _), (second, _) = pair
+    repo.git("tag", first[:7], second)
+    with pytest.raises(GitError, match="share that prefix"):
+        resolve_declared_commit(first[:7], repo.path)
+    assert resolve_declared_commit(first, repo.path) == first
+    assert resolve_declared_commit(second[:12], repo.path) == second
+
+
 # --- submodules ---------------------------------------------------------------
 
 def _submodule_with_ignore_all(repo, tmp_path_factory) -> tuple[Repo, str]:

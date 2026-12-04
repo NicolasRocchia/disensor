@@ -12,6 +12,7 @@ never textually equal to a full merge-base.
 """
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -134,6 +135,23 @@ def resolve_commit(rev: str, cwd: Path) -> str:
     if len(oid) != 40:
         raise GitError(f"'{rev}' did not resolve to a single commit")
     return oid
+
+
+def resolve_declared_commit(declared: str, cwd: Path) -> str:
+    if not re.fullmatch(r"[0-9a-f]{7,40}", declared or ""):
+        raise GitError("it is not a commit hash")
+    # No con resolve_commit: rev-parse prefiere un ref al prefijo de un objeto,
+    # asi que un tag llamado como el hash abreviado ganaba, aun habiendo dos
+    # commits con ese prefijo. --disambiguate lista objetos y nunca refs.
+    candidates = _git(["rev-parse", f"--disambiguate={declared}"], cwd).split()
+    commits = [oid for oid in candidates if _git(["cat-file", "-t", oid], cwd).strip() == "commit"]
+    if not commits:
+        raise GitError("no commit has that hash")
+    if len(commits) > 1:
+        raise GitError(f"{len(commits)} commits share that prefix, so only the full hash names one")
+    if len(commits[0]) != 40:
+        raise GitError("it did not resolve to a single commit")
+    return commits[0]
 
 
 def merge_base(base: str, head: str, cwd: Path) -> str:

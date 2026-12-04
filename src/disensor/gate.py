@@ -352,9 +352,9 @@ def check_range_membership(a: Artifact, merge_base: str, head: str, repo_dir: Pa
     """
     declared = a.event.get("head_commit", "")
     try:
-        reviewed_head = gitctx.resolve_commit(declared, repo_dir)
-    except gitctx.GitError:
-        a.range_reason = f"[G5] reviewed commit {declared} does not resolve in this repository"
+        reviewed_head = gitctx.resolve_declared_commit(declared, repo_dir)
+    except gitctx.GitError as exc:
+        a.range_reason = f"[G5] reviewed commit {declared} does not resolve in this repository: {exc}"
         return
     if not gitctx.is_ancestor(merge_base, reviewed_head, repo_dir) or not gitctx.is_ancestor(reviewed_head, head, repo_dir):
         a.range_reason = f"[G5] reviewed commit {declared} is not part of this PR"
@@ -368,9 +368,9 @@ def check_range_membership(a: Artifact, merge_base: str, head: str, repo_dir: Pa
             )
             return
         try:
-            reviewed_base = gitctx.resolve_commit(declared_base, repo_dir)
-        except gitctx.GitError:
-            a.range_reason = f"[G5] base_commit {declared_base} does not resolve in this repository"
+            reviewed_base = gitctx.resolve_declared_commit(declared_base, repo_dir)
+        except gitctx.GitError as exc:
+            a.range_reason = f"[G5] base_commit {declared_base} does not resolve in this repository: {exc}"
             return
         if reviewed_base != merge_base:
             a.range_reason = (
