@@ -60,6 +60,16 @@ time it uses it, and `new --round` carries it as `consent` under
 `extensions["dev.disensor.round"]`. It is what the process saw, not who
 typed it.
 
+When git showed files of a diff round as binary, the reviewer got one marker
+line for each instead of its content, and its package listed them with the
+objects of both sides. `new --round` then adds an `execution_gap` item whose
+`FILL_IN` names them. If the reviewer read both sides of each, delete the item;
+if not, keep it and say what was left unread. In the minimized profile the
+`FILL_IN` does not name them (they are under `observed.binary_files` in the
+result) and the item carries no description: remove it and leave the item
+without one. It is a reminder that blocks validation until someone decides,
+not a check per path: nothing verifies whether the reviewer opened them.
+
 Declare what happened, not what should have happened. An event without
 findings and with an express declaration of absence is valid data, not a
 failure.

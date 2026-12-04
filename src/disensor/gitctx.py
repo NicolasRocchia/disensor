@@ -12,7 +12,10 @@ never textually equal to a full merge-base.
 """
 from __future__ import annotations
 
+import os
+import re
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 from . import programs
@@ -27,7 +30,14 @@ from . import programs
 # que lo trata como ruta como en el que lo trata como booleano. Los dos llegan
 # a los submodulos: el flag por GIT_OPTIONAL_LOCKS y `-c` por
 # GIT_CONFIG_PARAMETERS.
-READ_ONLY = ["--no-optional-locks", "-c", "core.fsmonitor="]
+# Un `refs/replace` o un `info/grafts` local hace que un hash declarado lea otro
+# contenido u otra historia, con `git status` limpio. El flag no apaga los
+# grafts: eso lo hace GIT_GRAFT_FILE, en `run_git`, y leer ese archivo vacio
+# hace que git avise en cada llamada que los grafts estan deprecados.
+READ_ONLY = [
+    "--no-optional-locks", "--no-replace-objects",
+    "-c", "core.fsmonitor=", "-c", "advice.graftFileDeprecated=false",
+]
 
 
 class GitError(Exception):
@@ -48,13 +58,19 @@ def run_git(
     decides what one means. `without` names variables of the user's
     environment this call must not inherit.
     """
+    return subprocess.run(
+        [programs.require("git"), *READ_ONLY, *args],
+        capture_output=True, text=text, cwd=cwd, check=False, env=_git_env(without),
+    )
+
+
+def _git_env(without: tuple[str, ...]) -> dict[str, str]:
     env = programs.child_env()
     fuera = {nombre.upper() for nombre in without}
     env = {k: v for k, v in env.items() if k.upper() not in fuera}
-    return subprocess.run(
-        [programs.require("git"), *READ_ONLY, *args],
-        capture_output=True, text=text, cwd=cwd, check=False, env=env,
-    )
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
+    env["GIT_GRAFT_FILE"] = os.devnull
+    return env
 
 
 def _git(args: list[str], cwd: Path) -> str:
@@ -64,14 +80,36 @@ def _git(args: list[str], cwd: Path) -> str:
     return r.stdout
 
 
+# git toma `submodule.<nombre>.ignore` del .gitmodules del checkout, no de los
+# commits comparados: con `ignore = all` en la base, un PR que solo mueve un
+# gitlink no cambiaba ninguna ruta y el gate daba verde sin declaracion.
+SUBMODULES_VISIBLE = "--ignore-submodules=none"
+
 DIFF_ARGS = [
     "-c", "core.quotepath=true",
-    "diff-tree", "-p", "--unified=3", "--no-color", "--no-ext-diff", "--no-textconv", "-M",
+    "diff-tree", "-p", SUBMODULES_VISIBLE, "--unified=3", "--no-color", "--no-ext-diff",
+    "--no-textconv", "-M",
 ]
 DIFF_ENV_DROPPED = ("GIT_DIFF_OPTS", "GIT_EXTERNAL_DIFF")
 
 
-def diff_bytes(base: str, head: str, cwd: Path) -> bytes:
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+# Atributos leidos de un arbol vacio: un `-diff` del propio repositorio ya no
+# convierte un archivo de texto en un marcador binario. Es una opcion global de
+# git 2.41 en adelante.
+ATTRIBUTES_IGNORED = f"--attr-source={EMPTY_TREE}"
+ATTRIBUTES_IGNORED_SINCE = (2, 41)
+# Lo que mira la heuristica de git (buffer_is_binary) para decidir que un blob
+# es binario: un NUL en sus primeros bytes.
+FIRST_FEW_BYTES = 8000
+
+
+def git_version(cwd: Path) -> tuple[int, int]:
+    m = re.search(r"(\d+)\.(\d+)", _git(["version"], cwd))
+    return (int(m[1]), int(m[2])) if m else (0, 0)
+
+
+def diff_bytes(base: str, head: str, cwd: Path, *, ignore_attributes: bool = False) -> bytes:
     """The change of a diff round, as git wrote it, for a package that carries it (#152).
 
     `diff-tree` and not `git diff`: the porcelain reads the user's diff
@@ -82,11 +120,124 @@ def diff_bytes(base: str, head: str, cwd: Path) -> bytes:
     hash the round records has to tell two such changes apart. The output can
     still differ between git versions, which is why that hash travels.
     """
-    r = run_git([*DIFF_ARGS, base, head], cwd, text=False, without=DIFF_ENV_DROPPED)
+    prefijo = [ATTRIBUTES_IGNORED] if ignore_attributes else []
+    r = run_git([*prefijo, *DIFF_ARGS, base, head], cwd, text=False, without=DIFF_ENV_DROPPED)
     if r.returncode != 0:
         detalle = (r.stderr or b"").decode("utf-8", "replace").strip()
         raise GitError(f"git diff-tree {base} {head}: {detalle or 'failed'}")
     return r.stdout or b""
+
+
+@dataclass(frozen=True)
+class BinaryEntry:
+    status: str
+    old_path: str | None
+    new_path: str | None
+    old_oid: str | None
+    new_oid: str | None
+    binary_content: bool
+
+    @property
+    def path(self) -> str:
+        return self.new_path or self.old_path or ""
+
+
+_ZERO_OID = re.compile(r"0+")
+_ENTRY_ARGS = ["diff-tree", "-r", "-z", SUBMODULES_VISIBLE, "--no-ext-diff", "--no-textconv", "-M"]
+
+
+def _git_bytes(args: list[str], cwd: Path) -> bytes:
+    r = run_git(args, cwd, text=False, without=DIFF_ENV_DROPPED)
+    if r.returncode != 0:
+        detalle = (r.stderr or b"").decode("utf-8", "replace").strip()
+        raise GitError(f"git {' '.join(args)}: {detalle or 'failed'}")
+    return r.stdout or b""
+
+
+def _path(raw: bytes) -> str:
+    return raw.decode("utf-8", "surrogateescape")
+
+
+def _blob_prefix(oid: str, cwd: Path) -> bytes:
+    # Solo el prefijo que mira la heuristica, sin cargar el blob: un binario de
+    # varios GB llega al paquete como un marcador y no tiene por que pasar
+    # entero por la memoria del runner.
+    with subprocess.Popen(
+        [programs.require("git"), *READ_ONLY, "cat-file", "blob", oid],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=_git_env(DIFF_ENV_DROPPED),
+    ) as proc:
+        prefijo = proc.stdout.read(FIRST_FEW_BYTES)
+        if len(prefijo) == FIRST_FEW_BYTES:
+            proc.kill()
+            return prefijo
+        error = proc.stderr.read()
+        if proc.wait() != 0:
+            detalle = error.decode("utf-8", "replace").strip()
+            raise GitError(f"git cat-file blob {oid}: {detalle or 'failed'}")
+        return prefijo
+
+
+def binary_entries(base: str, head: str, cwd: Path, *, ignore_attributes: bool = False) -> list[BinaryEntry]:
+    # Un renombre es una sola entrada del diff y el marcador es del par, asi que
+    # numstat y raw se cruzan por (viejo, nuevo). Si el contenido es binario lo
+    # dicen los blobs y no los atributos, que son justo lo que puede mentir.
+    prefijo = [ATTRIBUTES_IGNORED] if ignore_attributes else []
+    numstat = _git_bytes([*prefijo, *_ENTRY_ARGS, "--numstat", base, head], cwd).split(b"\0")
+    marcados: set[tuple[str, str]] = set()
+    i = 0
+    while i < len(numstat):
+        campo = numstat[i]
+        if not campo:
+            i += 1
+            continue
+        partes = campo.split(b"\t", 2)
+        if len(partes) != 3:
+            raise GitError("malformed git diff-tree --numstat output")
+        if partes[2]:
+            par, i = (_path(partes[2]), _path(partes[2])), i + 1
+        else:
+            if i + 2 >= len(numstat):
+                raise GitError("malformed git diff-tree --numstat output: rename without paths")
+            par, i = (_path(numstat[i + 1]), _path(numstat[i + 2])), i + 3
+        if partes[0] == b"-" and partes[1] == b"-":
+            marcados.add(par)
+
+    raw = _git_bytes([*prefijo, *_ENTRY_ARGS, "--raw", "--no-abbrev", base, head], cwd).split(b"\0")
+    out: list[BinaryEntry] = []
+    i = 0
+    while i < len(raw):
+        cabecera = raw[i]
+        if not cabecera:
+            i += 1
+            continue
+        if not cabecera.startswith(b":"):
+            raise GitError("malformed git diff-tree --raw output")
+        modo_viejo, modo_nuevo, oid_viejo, oid_nuevo, estado = cabecera[1:].decode("ascii").split(" ")
+        letra = estado[0]
+        if letra in "RC":
+            if i + 2 >= len(raw):
+                raise GitError("malformed git diff-tree --raw output: rename without paths")
+            viejo, nuevo, i = _path(raw[i + 1]), _path(raw[i + 2]), i + 3
+        else:
+            if i + 1 >= len(raw):
+                raise GitError("malformed git diff-tree --raw output: status without path")
+            viejo = nuevo = _path(raw[i + 1])
+            i += 2
+        if (viejo, nuevo) not in marcados:
+            continue
+        lados = []
+        for modo, oid in ((modo_viejo, oid_viejo), (modo_nuevo, oid_nuevo)):
+            lados.append(None if _ZERO_OID.fullmatch(oid) or modo == "160000" else oid)
+        contenido = any(b"\0" in _blob_prefix(oid, cwd) for oid in lados if oid)
+        out.append(BinaryEntry(
+            status=letra,
+            old_path=None if letra == "A" else viejo,
+            new_path=None if letra == "D" else nuevo,
+            old_oid=lados[0],
+            new_oid=lados[1],
+            binary_content=contenido,
+        ))
+    return sorted(out, key=lambda e: (e.path.encode("utf-8", "surrogateescape"), e.old_path or ""))
 
 
 def _git_z(args: list[str], cwd: Path) -> list[str]:
@@ -130,6 +281,23 @@ def resolve_commit(rev: str, cwd: Path) -> str:
     return oid
 
 
+def resolve_declared_commit(declared: str, cwd: Path) -> str:
+    if not re.fullmatch(r"[0-9a-f]{7,40}", declared or ""):
+        raise GitError("it is not a commit hash")
+    # No con resolve_commit: rev-parse prefiere un ref al prefijo de un objeto,
+    # asi que un tag llamado como el hash abreviado ganaba, aun habiendo dos
+    # commits con ese prefijo. --disambiguate lista objetos y nunca refs.
+    candidates = _git(["rev-parse", f"--disambiguate={declared}"], cwd).split()
+    commits = [oid for oid in candidates if _git(["cat-file", "-t", oid], cwd).strip() == "commit"]
+    if not commits:
+        raise GitError("no commit has that hash")
+    if len(commits) > 1:
+        raise GitError(f"{len(commits)} commits share that prefix, so only the full hash names one")
+    if len(commits[0]) != 40:
+        raise GitError("it did not resolve to a single commit")
+    return commits[0]
+
+
 def merge_base(base: str, head: str, cwd: Path) -> str:
     """The single merge base of the PR.
 
@@ -163,7 +331,7 @@ def changed_status(a: str, b: str, cwd: Path) -> dict[str, str]:
     artifact.
     """
     fields = _git_z(
-        ["--literal-pathspecs", "diff", "--no-renames", "--name-status", "-z", f"{a}..{b}"],
+        ["--literal-pathspecs", "diff", SUBMODULES_VISIBLE, "--no-renames", "--name-status", "-z", f"{a}..{b}"],
         cwd,
     )
     out: dict[str, str] = {}
@@ -184,7 +352,10 @@ def changed_paths(a: str, b: str, cwd: Path) -> set[str]:
     path in its final state" needs to mean.
     """
     return set(
-        _git_z(["--literal-pathspecs", "diff", "--no-renames", "--name-only", "-z", f"{a}..{b}"], cwd)
+        _git_z(
+            ["--literal-pathspecs", "diff", SUBMODULES_VISIBLE, "--no-renames", "--name-only", "-z", f"{a}..{b}"],
+            cwd,
+        )
     )
 
 

@@ -111,7 +111,7 @@ def test_a_finding_ref_does_not_hide_the_reviewer(degradada, profile):
 # --- El texto de la declaracion se ve como se escribio (#85) ------------------------
 #
 # Lo que GitHub hace con cada caso se midio con su API de markdown, en modo gfm:
-# el emoji y la formula no respetan la barra, y adentro de una URL suelta la barra
+# el emoji, la formula y la mencion no respetan la barra, y adentro de una URL suelta la barra
 # queda a la vista. Estas pruebas no llaman a GitHub: leen el markdown que sale con
 # las reglas que ese subconjunto usa, y exigen que no quede ninguna marca activa.
 
@@ -182,6 +182,14 @@ def marcas_activas(md: str) -> list[str]:
         antes, despues = crudo[i - 1:i], crudo[i + 1:i + 2]
         if c == "_" and not (antes.isalnum() and despues.isalnum()):
             halladas.append("_ fuera de una palabra")
+    # La mencion la arma GitHub sobre el texto ya renderizado, donde un escape o
+    # una entidad son el caracter que muestran y un elemento corta el texto.
+    texto = "".join(visto if tipo in ("crudo", "escape", "entidad") else " " for tipo, visto in piezas(md))
+    for i, c in enumerate(texto):
+        antes, despues = texto[i - 1:i], texto[i + 1:i + 2]
+        if (c == "@" and despues.isascii() and despues.isalnum()
+                and not (antes.isascii() and (antes.isalnum() or antes == "_"))):
+            halladas.append("mencion")
     return halladas
 
 
@@ -201,6 +209,7 @@ CASOS = {
     "corchetes sin enlace": "[G6] y [x] y snake_case_largo",
     "cerca de 80 comillas": "`" * 80 + " <!-- x --> *y* " + "`" * 80,
     "cerca de 81 comillas": "`" * 81 + " <!-- x --> *y* " + "`" * 81,
+    "menciones": "@octocat, (@org/equipo), x.@y y é@z, pero a@b.com, _@c y 1@d no lo son",
 }
 
 
@@ -331,7 +340,7 @@ def test_the_gate_comment_and_the_job_summary_show_it_as_written(tmp_path, monke
     head = git("rev-parse", "HEAD")
 
     comentarios = []
-    monkeypatch.setattr(gate, "post_comment", lambda body: comentarios.append(body) or "capturado")
+    monkeypatch.setattr(gate, "post_comment", lambda body, head: comentarios.append(body) or "capturado")
     resumen = tmp_path / "resumen.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(resumen))
     assert gate.run_gate(".residue", "disensor.config.json", base, head, repo,
@@ -342,3 +351,14 @@ def test_the_gate_comment_and_the_job_summary_show_it_as_written(tmp_path, monke
         assert esperado in cuerpo
         assert "confinement of reviewer r&lt;!--1 without post-run verification" in cuerpo
         assert cuerpo.count("<!--") == 1, "solo el marcador del propio gate"
+
+
+def test_an_absence_without_text_and_with_items_shows_the_items():
+    a = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    a["residue"]["declared_absence"] = True
+    assert "declaration" not in a["residue"]
+    assert validate_artifact(a) == [], "el esquema v0.4 la admite: el render no puede caerse"
+    body = render_comment([a], {}, [])
+    assert "**No residue.**" in body
+    for item in a["residue"]["items"]:
+        assert md_literal(item["description"]) in body

@@ -430,3 +430,115 @@ def test_upgrade_adds_the_gitignore_entry_once(repo: Path, monkeypatch, capsys):
     assert correr(repo, monkeypatch, "--upgrade") == 0
     assert "kept    .gitignore" in capsys.readouterr().out
     assert (repo / ".gitignore").read_text(encoding="utf-8").count("informe-residuo.html") == 1
+
+
+GATE_STEPS = "jobs:\n  gate:\n    steps:\n      - uses: NicolasRocchia/disensor@v0.15.0\n"
+FOUR_TYPES = "on:\n  pull_request:\n    types: [opened, synchronize, reopened, edited]\n"
+
+
+@pytest.mark.parametrize("trigger", [
+    "on:\n  pull_request:\n",
+    "on: pull_request\n",
+    "on:\n  pull_request:\n    types: [opened, synchronize, reopened]\n# edited\n",
+    "on:\n  pull_request:\n    types: [edited]\n",
+    "on:\n  pull_request: {types: [opened, synchronize, reopened, edited]}\n",
+    "on:\n  pull_request_target:\n    types: [opened, synchronize, reopened, edited]\n  pull_request:\n",
+])
+def test_upgrade_warns_when_the_gate_would_not_run_again_on_a_base_change(
+        repo: Path, monkeypatch, capsys, trigger):
+    """Sin `edited`, cambiar la base del PR no vuelve a correr el gate y el check
+    queda verde desde la base vieja. La palabra en un comentario o una lista
+    que reemplaza los defaults sin `synchronize` no cuentan, y lo que no se sabe
+    leer tampoco. Se avisa sin reescribir: el archivo puede tener jobs ajenos."""
+    wf = repo / ".github" / "workflows" / "disensor.yml"
+    wf.parent.mkdir(parents=True)
+    wf.write_bytes((trigger + GATE_STEPS).encode("utf-8"))
+    assert correr(repo, monkeypatch, "--upgrade") == 0
+    salida = capsys.readouterr().out
+    assert f"WARNING {WORKFLOW_REL}: the gate does not run again when the base" in salida
+    assert "types: [opened, synchronize, reopened, edited]" in salida
+    assert wf.read_bytes().decode("utf-8") == trigger + GATE_STEPS
+
+
+@pytest.mark.parametrize("trigger", [
+    FOUR_TYPES,
+    FOUR_TYPES.replace("\n", "\r\n"),
+    "on:\n  push:\n  pull_request:\n    types:\n      - opened\n      - 'synchronize'\n"
+    "      - reopened\n      - edited\n    branches: [main]\n",
+])
+def test_upgrade_says_nothing_about_a_trigger_that_already_runs_on_a_base_change(
+        repo: Path, monkeypatch, capsys, trigger):
+    wf = repo / ".github" / "workflows" / "disensor.yml"
+    wf.parent.mkdir(parents=True)
+    wf.write_bytes((trigger + GATE_STEPS).encode("utf-8"))
+    correr(repo, monkeypatch, "--upgrade")
+    assert "does not run again" not in capsys.readouterr().out
+
+
+def test_the_trigger_warning_does_not_depend_on_the_pin(repo: Path, monkeypatch, capsys):
+    """El pin vuelve temprano sin red, sin referencias y ya al dia; el aviso del
+    disparador tiene que salir en los tres casos."""
+    wf = repo / ".github" / "workflows" / "disensor.yml"
+    wf.parent.mkdir(parents=True)
+    pineado = f"on:\n  pull_request:\njobs:\n  gate:\n    steps:\n      - uses: NicolasRocchia/disensor@{PINNED_SHA}  # v{__version__}\n"
+    wf.write_bytes(pineado.encode("utf-8"))
+    correr(repo, monkeypatch, "--upgrade")
+    assert "does not run again" in capsys.readouterr().out
+    monkeypatch.setattr("disensor.init.resolve_tag_commit", lambda v, runner=None: PINNED_SHA)
+    correr(repo, monkeypatch, "--upgrade")
+    salida = capsys.readouterr().out
+    assert f"current {WORKFLOW_REL} (pinned to {PINNED_SHA}" in salida and "does not run again" in salida
+    wf.write_bytes(b"on:\n  pull_request:\njobs:\n  test:\n    steps:\n      - run: pytest\n")
+    correr(repo, monkeypatch, "--upgrade")
+    assert "does not run again" in capsys.readouterr().out
+
+
+def test_init_warns_about_the_trigger_of_a_workflow_it_keeps(repo: Path, monkeypatch, capsys):
+    wf = repo / ".github" / "workflows" / "disensor.yml"
+    wf.parent.mkdir(parents=True)
+    wf.write_bytes(("on:\n  pull_request:\n" + GATE_STEPS).encode("utf-8"))
+    correr(repo, monkeypatch, "--no-claude")
+    salida = capsys.readouterr().out
+    assert f"kept    {WORKFLOW_REL} (already exists)" in salida
+    assert f"WARNING {WORKFLOW_REL}: the gate does not run again" in salida
+
+
+def test_the_workflow_init_writes_runs_again_on_a_base_change():
+    from disensor.init import WORKFLOW, _gate_job_may_not_count, _reruns_on_base_change
+
+    assert _reruns_on_base_change(WORKFLOW)
+    assert not _gate_job_may_not_count(WORKFLOW)
+    assert "group: disensor-gate-${{ github.event.pull_request.number }}" in WORKFLOW
+
+
+GATE_JOB = "jobs:\n  gate:\n    runs-on: ubuntu-latest\n    steps:\n"
+
+
+@pytest.mark.parametrize("job", [
+    GATE_JOB.replace("    runs-on", "    if: github.event.action != 'edited'\n    runs-on")
+    + "      - uses: NicolasRocchia/disensor@v0.15.0\n",
+    GATE_JOB + "      - if: github.event.action != 'edited'\n        uses: NicolasRocchia/disensor@v0.15.0\n",
+    GATE_JOB.replace("    runs-on", "    needs: [lint]\n    runs-on") + "      - uses: NicolasRocchia/disensor@v0.15.0\n",
+    GATE_JOB + "      - uses: NicolasRocchia/disensor@v0.15.0\n        continue-on-error: true\n",
+])
+def test_upgrade_warns_when_the_check_of_the_gate_job_may_not_mean_it_ran_and_passed(
+        repo: Path, monkeypatch, capsys, job):
+    """Con los cuatro `types`, un `if:` en el job o en el paso todavia saltea el
+    gate en un `edited`, y salteado cuenta como aprobado; lo mismo un `needs:`
+    cuyo job falla, y `continue-on-error` deja en verde un gate que fallo."""
+    wf = repo / ".github" / "workflows" / "disensor.yml"
+    wf.parent.mkdir(parents=True)
+    wf.write_bytes((FOUR_TYPES + job).encode("utf-8"))
+    correr(repo, monkeypatch, "--upgrade")
+    salida = capsys.readouterr().out
+    assert f"WARNING {WORKFLOW_REL}: the job that runs the gate has an `if:`" in salida
+    assert "does not run again" not in salida
+
+
+def test_a_condition_on_another_job_does_not_warn(repo: Path, monkeypatch, capsys):
+    wf = repo / ".github" / "workflows" / "disensor.yml"
+    wf.parent.mkdir(parents=True)
+    otro = "  lint:\n    if: always()\n    runs-on: ubuntu-latest\n    steps:\n      - run: ruff check\n"
+    wf.write_bytes((FOUR_TYPES + GATE_JOB + "      - uses: NicolasRocchia/disensor@v0.15.0\n" + otro).encode("utf-8"))
+    correr(repo, monkeypatch, "--upgrade")
+    assert "the job that runs the gate" not in capsys.readouterr().out

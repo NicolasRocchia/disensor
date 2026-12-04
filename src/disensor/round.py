@@ -49,6 +49,7 @@ from .gate import (
 from .pack import (
     canonical_pack_text,
     deliver,
+    diff_view,
     material_hash,
     pack_hash,
     read_material,
@@ -86,7 +87,12 @@ from .reviewers import (
 # v5: la forma de v4 mas su variante con el diff adentro, para un revisor que
 # no puede correr git (#152). Las formas de v4 no cambiaron: `new --round`
 # sigue leyendo un v4.
-RESULT_VERSION = "disensor/round-result/v5"
+# v6: el comando del diff con sus resguardos, la lista de lo que llega como
+# binario (salida de los objetos, recomputable desde las anclas), el diff
+# adentro para todos cuando los atributos del repositorio le tapan texto a un
+# `git diff` comun, y el NUL escapado. Un v4 o un v5 se siguen leyendo; su
+# `pack_hash` se recomputa con la forma de su ordinal.
+RESULT_VERSION = "disensor/round-result/v6"
 
 # Codigos de salida, uno por desenlace. Un llamador automatizado no deberia
 # tener que leer prosa para saber que paso, y "no se requiere ronda" no puede
@@ -488,13 +494,24 @@ def run_reviewer(entry: dict, package: str, report: Path, timeout: int) -> dict:
         entry["command"], executable,
         package=package, report=report, model=entry.get("model", ""),
     )
+    if any("\0" in arg for arg in argv):
+        return {
+            "id": entry["id"],
+            "outcome": "not_runnable",
+            "detail": (
+                "this recipe passes the package as an argument and the package holds a NUL byte, "
+                "which no argument can carry: use a recipe that reads it from standard input"
+            ),
+        }
 
     # El cwd lo fija el runner, nunca la entrada: un directorio fuera del
-    # repositorio. Bajo una politica de aislamiento (#108) lo fija la
-    # politica, junto con el entorno y lo que agrega al argv; si la politica
-    # no se puede aplicar, el intento termina aca con su motivo y la cadena
-    # sigue con el proximo revisor. No se corre degradado.
-    lanzamiento = codex_home.Launch(argv=argv, env=None, cwd=Path(tempfile.gettempdir()))
+    # repositorio, nuevo y privado en cada intento. El temporal comun lo puede
+    # compartir otro usuario, que deja ahi lo que el revisor lee desde su cwd;
+    # lo que lea de los directorios de arriba no lo cambia esto. Bajo una
+    # politica de aislamiento (#108) lo fija la politica, junto con el entorno
+    # y lo que agrega al argv; si la politica no se puede aplicar, el intento
+    # termina aca con su motivo y la cadena sigue con el proximo revisor. No
+    # se corre degradado.
     politica = entry.get("isolation")
     if politica == codex_home.POLICY:
         try:
@@ -510,6 +527,12 @@ def run_reviewer(entry: dict, package: str, report: Path, timeout: int) -> dict:
                 "know how to apply. Register the reviewer again"
             ),
         }
+    else:
+        privado = Path(tempfile.mkdtemp(prefix="disensor-reviewer-"))
+        lanzamiento = codex_home.Launch(
+            argv=argv, env=None, cwd=privado,
+            cleanup=lambda: shutil.rmtree(privado, ignore_errors=True),
+        )
     try:
         intento = (
             argv_refusal(entry, lanzamiento.argv, lanzamiento.env)
@@ -900,6 +923,12 @@ def _round(args, repo: Path) -> int:
     except (OSError, UnicodeDecodeError) as exc:
         raise RoundError(f"cannot read the material at {args.material}: {exc}") from exc
     brief = brief_text(args.gate)
+    vista = None
+    if args.gate == "diff":
+        try:
+            vista = diff_view(merge_base, head, repo)
+        except ValueError as exc:
+            raise RoundError(str(exc)) from exc
     canonical = canonical_pack_text(
         args.gate,
         repository=repository,
@@ -907,6 +936,7 @@ def _round(args, repo: Path) -> int:
         head=head or None,
         material_text=material_text,
         brief=brief,
+        binaries=vista.reference_binaries if vista else (),
     )
     hashes = {"prompt_hash": hash_of(brief), "pack_hash": pack_hash(canonical)}
     if material_text is not None:
@@ -963,24 +993,29 @@ def _round(args, repo: Path) -> int:
     # La variante con el diff adentro, para un revisor que no puede correr git
     # (#152). Se arma antes de correr a nadie, como la otra, y solo si alguien
     # de la cadena la va a recibir.
-    variantes = {"reference": (canonical, hashes)}
+    # Si los atributos del repositorio le tapan texto a un `git diff` comun,
+    # tambien el revisor agentico recibe el diff adentro.
+    todos_inline = bool(vista and vista.attributes_hide)
+    variantes = {"reference": (canonical, hashes, vista.reference_binaries if vista else ())}
     if args.gate != "diff":
-        variantes = {"inline": (canonical, hashes)}
-    elif any(effective_material(e) == "inline" for e, _ in chain):
-        diff = gitctx.diff_bytes(merge_base, head, repo)
+        variantes = {"inline": (canonical, hashes, ())}
+    elif todos_inline or any(effective_material(e) == "inline" for e, _ in chain):
+        diff = gitctx.diff_bytes(merge_base, head, repo, ignore_attributes=vista.ignore_attributes)
         texto, escapado = render_diff(diff)
         con_diff = canonical_pack_text(
             args.gate, repository=repository, base=merge_base, head=head, brief=brief,
-            diff_text=texto, diff_escaped=escapado,
+            diff_text=texto, diff_escaped=escapado, binaries=vista.inline_binaries,
+            attributes_hide=vista.attributes_hide,
         )
         variantes["inline"] = (con_diff, {
             "prompt_hash": hash_of(brief),
             "pack_hash": pack_hash(con_diff),
             "material_hash": material_hash(diff),
-        })
+        }, vista.inline_binaries)
 
     attempts = []
     usado = None
+    binarios = ()
     # Directorio privado y unico, fuera del repositorio: una ruta compartida
     # deja una carrera entre el chequeo de que no existe y su creacion, y un
     # informe dentro del repositorio ensuciaria el arbol que se esta midiendo.
@@ -1016,7 +1051,8 @@ def _round(args, repo: Path) -> int:
                 })
                 continue
             entrega = (
-                "reference" if args.gate == "diff" and effective_material(entry) == "agentic"
+                "reference"
+                if args.gate == "diff" and effective_material(entry) == "agentic" and not todos_inline
                 else "inline"
             )
             candidato = Path(tmp) / f"report-{numero}-{entry['id']}.md"
@@ -1059,6 +1095,7 @@ def _round(args, repo: Path) -> int:
             if intento["outcome"] == "ok":
                 usado = (entry, independence)
                 hashes = variantes[entrega][1]
+                binarios = variantes[entrega][2]
                 report = candidato
                 break
 
@@ -1091,7 +1128,7 @@ def _round(args, repo: Path) -> int:
         resultado = _result(
             args, repository, base, head, merge_base, target_tip,
             hashes, entry, independence, attempts, report_path=destino,
-            report_digest=file_hash(destino),
+            report_digest=file_hash(destino), binaries=binarios,
         )
 
     # El resultado a un archivo se escribe ANTES del ultimo chequeo del arbol,
@@ -1213,7 +1250,7 @@ def _round(args, repo: Path) -> int:
 
 def _result(
     args, repository, base, head, merge_base, target_tip, hashes,
-    entry, independence, attempts, report_path=None, report_digest=None,
+    entry, independence, attempts, report_path=None, report_digest=None, binaries=(),
 ) -> dict:
     """What the runner saw, separated from what it was told.
 
@@ -1242,6 +1279,13 @@ def _result(
             "attempts": attempts,
             "report_path": str(report_path) if report_path else None,
             "report_hash": report_digest,
+            "binary_files": [
+                {
+                    "status": b.status, "old_path": b.old_path, "new_path": b.new_path,
+                    "old_oid": b.old_oid, "new_oid": b.new_oid, "binary_content": b.binary_content,
+                }
+                for b in binaries
+            ],
             "tree_unchanged": True,
             "tree_check": (
                 "git status before and after the run, with untracked files and submodules. "

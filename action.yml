@@ -6,7 +6,7 @@ branding:
   color: 'orange'
 inputs:
   github-token:
-    description: 'Token to post the comment on the PR.'
+    description: 'Token to read the PR and the tip of its target branch, and to post the comment on the PR.'
     required: false
     default: ${{ github.token }}
   directory:
@@ -53,10 +53,16 @@ runs:
         "$VENV/$BIN" -I -m pip install --quiet --disable-pip-version-check --require-hashes --no-deps --only-binary :all: -r "$ACTION_PATH/requirements-action.txt"
         "$VENV/$BIN" -I -m pip install --quiet --disable-pip-version-check --no-deps --no-build-isolation --no-index "$ACTION_PATH"
         echo "python=$VENV/$BIN" >> "$GITHUB_OUTPUT"
+    # The inputs reach the shell through the environment and never through
+    # `${{ }}`, which pastes them into the script before bash reads it: a
+    # quote in a value would end the argument and run the rest as a command.
+    # With `=`, a value that starts with a dash stays a value.
     - name: Run the gate
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         DISENSOR_PYTHON: ${{ steps.install.outputs.python }}
+        DISENSOR_DIRECTORY: ${{ inputs.directory }}
+        DISENSOR_CONFIG: ${{ inputs.config }}
       run: |
-        "$DISENSOR_PYTHON" -I -m disensor gate --directory "${{ inputs.directory }}" --config "${{ inputs.config }}"
+        "$DISENSOR_PYTHON" -I -m disensor gate --directory="$DISENSOR_DIRECTORY" --config="$DISENSOR_CONFIG"

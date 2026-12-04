@@ -1,0 +1,86 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "fe20300d-003e-4fae-94b2-bba239a70408",
+    "created_at": "2026-12-04T16:05:28-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "af12bf6c5e953d4e5ceec185e98afab59ba8b0d5",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "08fa8d6c3ed794a3c8c499923ae553ee0392b1d1"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-opus-5-5"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "third_party_no_test_environment",
+        "requires_human_attention": false,
+        "description": "La CI de este PR ya corrió en GitHub sobre b33921f y sobre af12bf6. Sobre b33921f, los seis jobs `accion`, que corren la Action del árbol del PR, salieron con 6: ci.yml les pasaba un token vacío y el gate ahora le pide el pull request a la API. De ahí salieron f68f02f y af12bf6, que esta ronda revisa. Sobre af12bf6, esos jobs leyeron el pull request y la punta de `main` con el token del workflow y llegaron al veredicto, G6 y G7 contra la declaración anterior, que son los que esta declaración cierra; el intento de comentar recibió un 403, como corresponde a un token de solo lectura. Sigue sin observarse qué check cuenta un required check cuando se vuelve a correr una corrida vieja después de que terminó una más nueva, que el README declara sin probar, y `edited` y `concurrency` no se ejercitaron en GitHub. El job del auto-gate juzga este PR con la Action de la 0.16.0 fijada por commit, así que el gate que lo juzga no es el código de este cambio: lo nuevo lo prueban la suite y el job `accion`, cuyo veredicto no cuenta, hasta que el pin suba a la release que lo incluya. La verificación de confinamiento es git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "Desde la ronda anterior cambiaron solo el job `accion` de ci.yml (permisos y token) y la descripción de un input de action.yml. Del lado del generador corrieron test_docs y test_docs_sync (32 pasados), no la suite completa; el revisor la corrió en Windows (1055 pasados, 11 saltados, los mismos números de la ronda anterior, saltos que son condiciones de la propia suite). En el CI de este PR, sobre af12bf6, la suite pasó en Linux con 3.10 y 3.12, en macOS y en Windows con 3.12, y eso ejercitó la mitad POSIX del test que comprueba que el informe conserva su modo; la conformidad y el typecheck del plano de evidencia también pasaron. Python 3.14 y 3.10 en Windows y macOS solo los recorre el job `accion`, que instala y corre el gate pero no la suite."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 391
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:3855298f30fcbc931aaea2d45142e7319a568c3371e6f5a5be5a24c3d5998b74",
+      "report_hash": "sha256:cef1cf10fc94f1edede5018eff54fe80351d126202ad127c59671d73876a9dc4",
+      "reviewer_seconds": 305,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}

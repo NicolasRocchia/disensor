@@ -24,7 +24,9 @@ Per PR:
       where each artifact qualifies for its own path and nobody ever saw the
       combined tree. So one artifact must qualify for every changed path the
       scope policy demands a review for. A path the policy exempts asks for no
-      declaration and does not unseat the witness either.
+      declaration and does not unseat the witness either. One that changed after
+      the review does, even if it went back to its state at the base and left the
+      diff of the PR: the tree that is merged is not the one reviewed.
   G8: evidence is append-only, and event ids are unique against history.
   G9: a declaration the PR adds states the current schema version. Superseded
       versions stay readable so history is never rewritten; that readability is
@@ -35,9 +37,13 @@ the empty field and the generic marker, not the false declaration.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import re
 import traceback
+import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
@@ -126,6 +132,7 @@ class Artifact:
     errors: list[str] = field(default_factory=list)
     changed_after: set[str] = field(default_factory=set)
     in_range: bool = False
+    reviewed_head: str = ""
     range_reason: str = ""
 
     @property
@@ -285,17 +292,117 @@ def load_config_at(rev: str, config_path: str, repo_dir: Path) -> tuple[dict, st
     return merge_config(raw), f"policy read from {config_path} at the tip of the target branch"
 
 
-def pr_range(base: str | None, head: str | None) -> tuple[str | None, str | None]:
+GITHUB_API = "https://api.github.com"
+_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+SIN_VEREDICTO = "Without the current base of the pull request there is no verdict"
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    number: int
+    repo: str
+    base_ref: str
+    head_sha: str
+
+
+def _event() -> object:
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if not (event_path and Path(event_path).exists()):
+        return {}
+    with open(event_path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _api_json(path: str, what: str) -> object:
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise GateFailure(
+            f"the gate reads {what} from the GitHub API, and GITHUB_TOKEN is not set. Pass the "
+            "token, as the action does, or explicit --base and --head"
+        )
+    api = (os.environ.get("GITHUB_API_URL") or GITHUB_API).rstrip("/")
+    req = urllib.request.Request(f"{api}{path}", headers={
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "disensor-gate",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as exc:
+        raise GateFailure(
+            f"the GitHub API answered HTTP {exc.code} to reading {what}. {SIN_VEREDICTO}"
+        ) from exc
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
+        raise GateFailure(f"the GitHub API could not be read for {what} ({exc}). {SIN_VEREDICTO}") from exc
+
+
+def current_pull_request(event: dict) -> PullRequest:
+    pr = event.get("pull_request") or {}
+    number = pr.get("number") if isinstance(pr, dict) else None
+    repository = event.get("repository") or {}
+    repo = os.environ.get("GITHUB_REPOSITORY") or (
+        repository.get("full_name") if isinstance(repository, dict) else None
+    )
+    if not isinstance(number, int) or isinstance(number, bool) or not isinstance(repo, str) or not repo:
+        raise GateFailure(
+            "the event names no pull request number or no repository, so the current base of "
+            "the pull request cannot be read"
+        )
+    que = f"pull request #{number} of {repo}"
+    data = _api_json(f"/repos/{repo}/pulls/{number}", que)
+    if not isinstance(data, dict):
+        data = {}
+    base = data.get("base")
+    head = data.get("head")
+    base_repo = base.get("repo") if isinstance(base, dict) else None
+    base_ref = base.get("ref") if isinstance(base, dict) else None
+    head_sha = head.get("sha") if isinstance(head, dict) else None
+    if not (
+        data.get("number") == number
+        and isinstance(base_repo, dict)
+        and isinstance(base_repo.get("full_name"), str)
+        and base_repo["full_name"].lower() == repo.lower()
+        and isinstance(base_ref, str) and base_ref
+        and isinstance(head_sha, str) and _OID.fullmatch(head_sha)
+    ):
+        raise GateFailure(
+            f"the GitHub API answered for {que} with something that is not that pull request. "
+            f"{SIN_VEREDICTO}"
+        )
+    return PullRequest(number=number, repo=repo, base_ref=base_ref, head_sha=head_sha)
+
+
+def branch_tip(repo: str, branch: str) -> str:
+    # La punta de la rama y no el `base.sha` del pull request: de ese no esta
+    # probado que siga cada push al destino, y la politica que manda es la de
+    # la punta sobre la que se va a mergear.
+    que = f"the branch {branch} of {repo}"
+    data = _api_json(f"/repos/{repo}/git/ref/heads/{urllib.parse.quote(branch, safe='/')}", que)
+    obj = data.get("object") if isinstance(data, dict) else None
+    sha = obj.get("sha") if isinstance(obj, dict) else None
+    if not (
+        isinstance(data, dict)
+        and data.get("ref") == f"refs/heads/{branch}"
+        and isinstance(obj, dict) and obj.get("type") == "commit"
+        and isinstance(sha, str) and _OID.fullmatch(sha)
+    ):
+        raise GateFailure(
+            f"the GitHub API answered for {que} with something that is not the tip of that "
+            f"branch. {SIN_VEREDICTO}"
+        )
+    return sha
+
+
+def pr_range(base: str | None, head: str | None) -> tuple[str | None, str | None, bool]:
     # Un rango explicito no vuelve soportada a la cola: un workflow que le pasa
     # al gate el base_sha y el head_sha del grupo pide justo lo que no se juzga.
     queued = os.environ.get("GITHUB_EVENT_NAME") == "merge_group"
     if base and head and not queued:
-        return base, head
-    event_path = os.environ.get("GITHUB_EVENT_PATH")
-    event = {}
-    if not queued and event_path and Path(event_path).exists():
-        with open(event_path, encoding="utf-8") as f:
-            event = json.load(f)
+        return base, head, False
+    event = {} if queued else _event()
     if queued or (isinstance(event, dict) and "merge_group" in event):
         raise GateFailure(
             "this is a merge_group event, and the merge queue is not supported. The range of a "
@@ -306,11 +413,14 @@ def pr_range(base: str | None, head: str | None) -> tuple[str | None, str | None
         )
     if isinstance(event, dict) and event:
         pr = event.get("pull_request") or {}
-        return (
-            base or (pr.get("base") or {}).get("sha"),
-            head or (pr.get("head") or {}).get("sha"),
-        )
-    return base, head
+        head = head or (pr.get("head") or {}).get("sha")
+        # La base no sale del payload: un re-run lo reusa entero, y tras un
+        # cambio de destino su base es la de otra rama, con otra politica.
+        if not base and pr:
+            actual = current_pull_request(event)
+            return branch_tip(actual.repo, actual.base_ref), head, True
+        return base, head, False
+    return base, head, False
 
 
 def classify_changes(
@@ -344,6 +454,41 @@ def classify_changes(
     return new_artifacts, mutations, ordinary
 
 
+def pr_declarations(artifacts: list[Artifact], new_paths: list[str], evidence_root: str, merge_base: str,
+                    head: str, repo_dir: Path) -> set[str]:
+    # Ademas de las nuevas, las que el PR agrego y saco antes del merge: es lo
+    # que se hace con una que quedo fuera de rango tras mergear el destino, y
+    # como no esta ni en la base ni en el head no toca el arbol que se mergea.
+    # Solo si lo que vio cada revision que la tiene detras era una declaracion:
+    # un JSON cualquiera bajo la evidencia puede ser algo que el codigo lee.
+    prefix = evidence_root + "/"
+    out = set(new_paths)
+    for path in set().union(*(a.changed_after for a in artifacts)) - out:
+        relative = path[len(prefix):] if path.startswith(prefix) else ""
+        if (relative and "/" not in relative and relative.endswith(".json")
+                and not gitctx.path_exists(merge_base, path, repo_dir)
+                and not gitctx.path_exists(head, path, repo_dir)
+                and all(_was_declaration(a.reviewed_head, path, repo_dir)
+                        for a in artifacts if path in a.changed_after)):
+            out.add(path)
+    return out
+
+
+def _was_declaration(rev: str, path: str, repo_dir: Path) -> bool:
+    entry = gitctx.tree_entry(rev, path, repo_dir)
+    if entry is None or entry[1] != "blob" or entry[0] not in ("100644", "100755"):
+        return False
+    try:
+        data = json.loads(gitctx.show_text(rev, path, repo_dir))
+    except (json.JSONDecodeError, gitctx.GitError, UnicodeDecodeError):
+        return False
+    if not isinstance(data, dict) or validate_artifact(data):
+        return False
+    event = data.get("event")
+    event_id = event.get("event_id") if isinstance(event, dict) else None
+    return is_canonical_uuid(event_id) and PurePosixPath(path).name == f"{event_id}.json"
+
+
 def check_range_membership(a: Artifact, merge_base: str, head: str, repo_dir: Path) -> None:
     """G5, for every gate and not only for diff.
 
@@ -352,9 +497,9 @@ def check_range_membership(a: Artifact, merge_base: str, head: str, repo_dir: Pa
     """
     declared = a.event.get("head_commit", "")
     try:
-        reviewed_head = gitctx.resolve_commit(declared, repo_dir)
-    except gitctx.GitError:
-        a.range_reason = f"[G5] reviewed commit {declared} does not resolve in this repository"
+        reviewed_head = gitctx.resolve_declared_commit(declared, repo_dir)
+    except gitctx.GitError as exc:
+        a.range_reason = f"[G5] reviewed commit {declared} does not resolve in this repository: {exc}"
         return
     if not gitctx.is_ancestor(merge_base, reviewed_head, repo_dir) or not gitctx.is_ancestor(reviewed_head, head, repo_dir):
         a.range_reason = f"[G5] reviewed commit {declared} is not part of this PR"
@@ -368,9 +513,9 @@ def check_range_membership(a: Artifact, merge_base: str, head: str, repo_dir: Pa
             )
             return
         try:
-            reviewed_base = gitctx.resolve_commit(declared_base, repo_dir)
-        except gitctx.GitError:
-            a.range_reason = f"[G5] base_commit {declared_base} does not resolve in this repository"
+            reviewed_base = gitctx.resolve_declared_commit(declared_base, repo_dir)
+        except gitctx.GitError as exc:
+            a.range_reason = f"[G5] base_commit {declared_base} does not resolve in this repository: {exc}"
             return
         if reviewed_base != merge_base:
             a.range_reason = (
@@ -378,6 +523,7 @@ def check_range_membership(a: Artifact, merge_base: str, head: str, repo_dir: Pa
                 f"({merge_base[:7]}): the diff that is going to be merged is not the one reviewed"
             )
             return
+    a.reviewed_head = reviewed_head
     a.changed_after = gitctx.changed_paths(reviewed_head, head, repo_dir)
     a.in_range = True
 
@@ -536,14 +682,22 @@ def resolve_context(directory, config_path, base, head, repo_dir: Path) -> GateC
     evidence_root = canonical_repo_path(directory, root, "--directory")
     cfg_path = canonical_repo_path(config_path, root, "--config")
 
-    base, head = pr_range(base, head)
+    base, head, base_from_api = pr_range(base, head)
     if not base or not head:
         raise GateFailure(
             "the PR range is missing. The gate runs on pull_request events, or with explicit "
             "--base and --head. Without a range there is nothing to decide, and a control that "
             "cannot decide does not pass."
         )
-    base_oid = gitctx.resolve_commit(base, repo_dir)
+    try:
+        base_oid = gitctx.resolve_commit(base, repo_dir)
+    except gitctx.GitError as exc:
+        if not base_from_api:
+            raise
+        raise GateFailure(
+            f"the current base of the pull request, {base}, is not in this checkout: the target "
+            "branch moved after it was fetched. Run the gate again"
+        ) from exc
     head_oid = gitctx.resolve_commit(head, repo_dir)
     try:
         mb = gitctx.merge_base(base_oid, head_oid, repo_dir)
@@ -653,6 +807,7 @@ def review_requirement(directory, config_path, base, head, repo_dir: Path):
 
 def evaluate_coverage(
     artifacts: list[Artifact], ordinary: list[str], config: dict, evidence_root: str, config_path: str,
+    declarations: set[str],
 ) -> tuple[list[str], list[str], list[str]]:
     """G1, G6 and G7: every path covered, and somebody saw the whole final tree.
 
@@ -711,11 +866,28 @@ def evaluate_coverage(
         )
         return errors, notes, demanding
 
-    witnesses = [
-        a for a in usable
-        if a.gate in required_gates and a.in_range and not (set(demanding) & a.changed_after)
-    ]
-    if not witnesses:
+    # El testigo tiene que haber visto el arbol que se mergea, y una ruta que
+    # cambio despues de su ronda y volvio a la base ya no esta en `demanding`
+    # pero igual cambia ese arbol. Lo unico que se commitea despues sin
+    # cambiarlo son las declaraciones del PR.
+    declarations = set(declarations)
+
+    def changed_behind(a: Artifact) -> set[str]:
+        return {p for p in a.changed_after - declarations if accepts_for(p, scope, floor)[0]}
+
+    candidates = [a for a in usable if a.gate in required_gates and a.in_range]
+    witnesses = [a for a in candidates if not changed_behind(a)]
+    reverted = sorted({p for a in candidates for p in changed_behind(a) - set(ordinary)})
+    if not witnesses and reverted and not any(set(demanding) & a.changed_after for a in candidates):
+        shown = ", ".join(md_code(p) for p in reverted[:5])
+        more = f" and {len(reverted) - 5} more" if len(reverted) > 5 else ""
+        errors.append(
+            f"[G7] {shown}{more} changed after the review that would witness this PR "
+            f"({', '.join(a.event_id[:8] for a in candidates)}) and is back to its state at the "
+            "base, so it is not in the diff of the PR. The tree that is going to be merged is "
+            "not the one that was reviewed: one review has to reach the head."
+        )
+    elif not witnesses:
         errors.append(
             "[G7] no declaration saw the final tree of this PR. Coverage path by path is not "
             "enough: two side branches reviewed separately and then merged cover every path "
@@ -726,17 +898,18 @@ def evaluate_coverage(
     return errors, notes, demanding
 
 
-def post_comment(body: str) -> str:
+def post_comment(body: str, judged_head: str) -> str:
     token = os.environ.get("GITHUB_TOKEN")
     repo = os.environ.get("GITHUB_REPOSITORY")
-    event_path = os.environ.get("GITHUB_EVENT_PATH")
-    pr = None
-    if event_path and Path(event_path).exists():
-        with open(event_path, encoding="utf-8") as f:
-            pr = (json.load(f).get("pull_request") or {}).get("number")
+    try:
+        event = _event()
+    except (OSError, ValueError) as exc:
+        return f"the event cannot be read ({exc}): comment not posted"
+    event = event if isinstance(event, dict) else {}
+    pr = (event.get("pull_request") or {}).get("number")
     if not (token and repo and pr):
         return "no token, repository or PR number: comment not posted"
-    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    api = (os.environ.get("GITHUB_API_URL") or GITHUB_API).rstrip("/")
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -753,6 +926,20 @@ def post_comment(body: str) -> str:
              if MARKER in (c.get("body") or "") and (c.get("user") or {}).get("type") == "Bot"),
             None,
         )
+        # Hay un solo comentario del gate por PR: una corrida sobre un head
+        # viejo, un re-run por ejemplo, lo pisaria con el veredicto de otro
+        # arbol. Se mira justo antes de escribir, y aun asi no es atomico.
+        try:
+            actual = current_pull_request(event)
+        except GateFailure as exc:
+            return f"comment not posted: {exc}"
+        if actual.head_sha != judged_head.lower():
+            nota = (
+                f"This run judged {judged_head}, and the pull request is now at {actual.head_sha}: "
+                "the gate's comment is left to the run on the current head."
+            )
+            write_summary(nota)
+            return f"comment not touched. {nota}"
         data = json.dumps({"body": body}).encode("utf-8")
         if existing:
             req = urllib.request.Request(
@@ -906,7 +1093,8 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
 
     if required:
         coverage_errors, coverage_notes, _demanding = evaluate_coverage(
-            artifacts, ordinary, config, evidence_root, cfg_path
+            artifacts, ordinary, config, evidence_root, cfg_path,
+            pr_declarations(artifacts, new_paths, evidence_root, mb, head_oid, repo_dir),
         )
         gate_errors.extend(coverage_errors)
     else:
@@ -962,7 +1150,7 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
 
     write_summary(body)
     if post:
-        print(f"[gate] {post_comment(body)}")
+        print(f"[gate] {post_comment(body, head_oid)}")
 
     failed = bool(gate_errors or errors_by_file)
     print(body)

@@ -394,7 +394,7 @@ def test_a_full_round_leaves_the_tree_clean_and_anchors_the_result(
 
     # El resultado lleva la forma vigente del paquete y dice con que version
     # de disensor se armo.
-    assert r["result_version"] == "disensor/round-result/v5"
+    assert r["result_version"] == "disensor/round-result/v6"
     assert r["disensor_version"] == __version__
     assert r["repository"] == gitctx.normalize_repository("https://github.com/mio/repo.git")
     # Y su pack_hash se recomputa desde el propio resultado: sin la ruta local
@@ -1824,3 +1824,88 @@ def test_the_inline_diff_does_not_depend_on_the_users_git(repo: Path, monkeypatc
         git(repo, "config", clave, valor)
     monkeypatch.setenv("GIT_DIFF_OPTS", "--unified=9")
     assert gitctx.diff_bytes(base, head, repo).decode("utf-8") == limpio
+
+
+ESCRIBE_SU_CWD = """import os
+import sys
+from pathlib import Path
+Path(sys.argv[1]).write_text(os.getcwd(), encoding="utf-8")
+"""
+
+
+def test_each_attempt_runs_from_a_private_directory_that_is_gone_after(tmp_path, monkeypatch):
+    import tempfile
+
+    temporal = tmp_path / "temporal"
+    temporal.mkdir()
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(temporal))
+    revisor = entrada("falso", "openai", revisor_falso(tmp_path, "falso", ESCRIBE_SU_CWD))
+    cwds = []
+    for n in range(2):
+        informe = tmp_path / f"informe-{n}.md"
+        assert run_reviewer(revisor, "paquete", informe, 30)["outcome"] == "ok"
+        cwds.append(Path(informe.read_text(encoding="utf-8")).resolve())
+    assert cwds[0] != cwds[1]
+    for cwd in cwds:
+        assert cwd.parent == temporal.resolve() and cwd.name.startswith("disensor-reviewer-")
+        assert not cwd.exists()
+
+
+def test_a_package_with_a_nul_never_travels_as_an_argument(tmp_path):
+    informe = tmp_path / "informe.md"
+    con_nul = entrada("falso", "openai", revisor_falso(tmp_path, "falso", ESCRIBE_Y_SALE_BIEN) + ["{pack}"])
+    r = run_reviewer(con_nul, "antes" + chr(0) + "despues", informe, 30)
+    assert r["outcome"] == "not_runnable" and "standard input" in r["detail"]
+    assert not informe.exists()
+
+
+COPIA_EL_PAQUETE = """import sys
+from pathlib import Path
+Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())
+"""
+
+
+def _tapa_a_py(repo: Path) -> None:
+    (repo / ".gitattributes").write_text("a.py -diff\n", encoding="utf-8")
+    (repo / "a.py").write_text("x = 2\n", encoding="utf-8")
+    (repo / "logo.png").write_bytes(b"PNG" + bytes([0]) + b"imagen" * 50)
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "tapa a.py")
+    git(repo, "remote", "add", "origin", "https://github.com/mio/repo.git")
+
+
+def _copiador(tmp_path: Path) -> dict:
+    return {"reviewers": [dict(
+        entrada("falso", "openai", revisor_falso(tmp_path, "falso", COPIA_EL_PAQUETE), stdin="pack"),
+        egress="local",
+    )]}
+
+
+def test_an_agentic_reviewer_gets_the_diff_when_attributes_hide_text(repo: Path, monkeypatch, tmp_path):
+    from disensor import gitctx
+
+    if gitctx.git_version(repo) < gitctx.ATTRIBUTES_IGNORED_SINCE:
+        pytest.skip("ignoring the repository's attributes needs git 2.41")
+    _tapa_a_py(repo)
+    assert correr(repo, _copiador(tmp_path), monkeypatch, tmp_path) == OK
+
+    paquete = (tmp_path / "informe.md").read_text(encoding="utf-8")
+    assert "## The diff under review" in paquete and "+x = 2" in paquete
+    r = json.loads((tmp_path / "resultado.json").read_text(encoding="utf-8"))
+    assert r["hashes"]["material_hash"].startswith("sha256:")
+    assert r["observed"]["binary_files"] == [{
+        "status": "A", "old_path": None, "new_path": "logo.png",
+        "old_oid": None, "new_oid": git(repo, "rev-parse", "HEAD:logo.png"), "binary_content": True,
+    }]
+
+
+def test_a_round_with_a_git_that_cannot_ignore_the_attributes_runs_no_one(
+    repo: Path, monkeypatch, tmp_path, capsys,
+):
+    from disensor import gitctx
+
+    _tapa_a_py(repo)
+    monkeypatch.setattr(gitctx, "git_version", lambda cwd: (2, 39))
+    assert correr(repo, _copiador(tmp_path), monkeypatch, tmp_path) == ronda.ERROR
+    assert "2.41 or later" in capsys.readouterr().err
+    assert not (tmp_path / "informe.md").exists()

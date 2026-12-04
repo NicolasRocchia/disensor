@@ -19,6 +19,7 @@ from disensor import gitctx
 from disensor.brief import brief_hash, brief_text
 from disensor.cli import build_parser
 from disensor.pack import (
+    DIFF_COMMAND,
     REPORT_TO_STDOUT,
     canonical_pack_hash,
     canonical_pack_text,
@@ -68,7 +69,7 @@ def test_the_package_carries_both_ranges_and_the_report_path():
         "diff", repository="/repo", base="aaa", head="bbb",
         branch="rama", report="/tmp/informe.md",
     )
-    assert "git diff aaa...bbb" in text
+    assert DIFF_COMMAND.format(base="aaa", head="bbb") in text
     assert "/tmp/informe.md" in text
     assert "rama" in text
 
@@ -249,8 +250,8 @@ def test_the_cli_resolves_the_range_to_commits(repo: Path, tmp_path: Path, monke
     head = git(repo, "rev-parse", "HEAD")
     base = git(repo, "merge-base", "main", "HEAD")
     texto = destino.read_text(encoding="utf-8")
-    assert f"git diff {base}...{head}" in texto
-    assert "git diff main...HEAD" not in texto
+    assert DIFF_COMMAND.format(base=base, head=head) in texto
+    assert "main...HEAD" not in texto
     assert "Branch: trabajo" in texto, "la rama viaja como entrega"
     assert f"Local checkout: {gitctx.repo_root(repo)}" in texto
     esperado = canonical_pack_hash("diff", repository=IDENTIDAD, base=base, head=head)
@@ -325,17 +326,25 @@ def test_the_canonical_shape_is_pinned_to_the_result_version():
     from disensor.round import RESULT_VERSION
     from disensor.template import ROUND_RESULT_ORDINAL, ROUND_RESULT_VERSION
 
-    assert RESULT_VERSION == ROUND_RESULT_VERSION == "disensor/round-result/v5"
-    assert ROUND_RESULT_ORDINAL == 5
+    assert RESULT_VERSION == ROUND_RESULT_VERSION == "disensor/round-result/v6"
+    assert ROUND_RESULT_ORDINAL == 6
     # Brief inyectado: solo la forma entra al hash.
     diff = canonical_pack_text("diff", repository="r", base="a", head="b", brief="B\n")
     plan = canonical_pack_text("plan", repository="r", material_text="M\n", brief="B\n")
     inline = canonical_pack_text("diff", repository="r", base="a", head="b", brief="B\n", diff_text="D\n")
-    # Las dos primeras son las de v4, sin tocar: por eso `new --round` sigue
-    # leyendo un resultado v4 (#152).
-    assert pack_hash(diff) == "sha256:56e47b3a13cf876de3e910a8ccbd1bdf56a892dede91207dff714cf7e731f914"
+    binarios = (
+        gitctx.BinaryEntry("M", "x.png", "x.png", "1" * 40, "2" * 40, True),
+        gitctx.BinaryEntry("R", "a.js", "b.js", "3" * 40, "4" * 40, False),
+    )
+    completo = canonical_pack_text(
+        "diff", repository="r", base="a", head="b", brief="B\n", diff_text="D\n",
+        diff_escaped=True, binaries=binarios, attributes_hide=True,
+    )
+    # El plan no cambio desde v4.
+    assert pack_hash(diff) == "sha256:9cdcde6a310eca8b57f5feea64a7cf8ae437ca5c112613273476df409e377f27"
     assert pack_hash(plan) == "sha256:e20c8e796d63c0193a40da06cfdf0db2c26428a971635b27689fcee2f82d843f"
-    assert pack_hash(inline) == "sha256:76fbc7c4e80809b1938f8c53fa6d88a6253a48ea0ea6ce27250da07bf4973015"
+    assert pack_hash(inline) == "sha256:3a417904faebc34b8650722eb7e1193fc191e2a9cc27e7fbf2590fdf5d40de1d"
+    assert pack_hash(completo) == "sha256:ddaa2efef2460b1a12e510e5ab1c9274db1fb9917fe23c12b6551759cca47ceb"
 
 
 def test_the_inline_diff_goes_last_and_cannot_capture_the_delivery():
@@ -488,3 +497,198 @@ def test_the_delivery_says_when_the_recipe_does_not_load_instruction_files():
     # Y afirma lo que la receta hace, no algo que el runner haya observado.
     assert "NOT loaded" not in INSTRUCTIONS_NOT_LOADED
     assert "does not load them" in INSTRUCTIONS_NOT_LOADED
+
+
+NUL = bytes([0])
+PNG = b"PNG" + NUL + b"imagen" * 50
+git_que_ignora_atributos = pytest.mark.skipif(
+    gitctx.git_version(ROOT) < gitctx.ATTRIBUTES_IGNORED_SINCE,
+    reason="ignoring the repository's attributes needs git 2.41",
+)
+
+
+def _commit(d: Path, mensaje: str) -> None:
+    git(d, "add", "-A")
+    git(d, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", mensaje)
+
+
+def _repo_con(tmp_path: Path, base: dict, cambio: dict) -> Path:
+    d = tmp_path / "r"
+    d.mkdir()
+    git(d, "init", "-q", "-b", "main")
+    for nombre, contenido in base.items():
+        (d / nombre).write_bytes(contenido)
+    _commit(d, "base")
+    git(d, "checkout", "-q", "-b", "trabajo")
+    for nombre, contenido in cambio.items():
+        if contenido is None:
+            (d / nombre).unlink()
+        else:
+            (d / nombre).write_bytes(contenido)
+    _commit(d, "cambio")
+    return d
+
+
+def _entradas(d: Path, **kw) -> list:
+    return gitctx.binary_entries(git(d, "rev-parse", "main"), git(d, "rev-parse", "HEAD"), d, **kw)
+
+
+def _paquete(d: Path, tmp_path: Path, *extra: str) -> tuple[int, str]:
+    salida = tmp_path / "paquete.md"
+    args = build_parser().parse_args([
+        "pack", "--gate", "diff", "--base", "main", "--head", "HEAD",
+        "--repository", str(d), "--output", str(salida), *extra,
+    ])
+    codigo = args.func(args)
+    return codigo, salida.read_text(encoding="utf-8") if salida.exists() else ""
+
+
+def _tapado(tmp_path: Path, atributo: str = "-diff", **cambio) -> Path:
+    return _repo_con(
+        tmp_path,
+        {".gitattributes": f"auth.py {atributo}\n".encode(), "auth.py": b"secreto = 1\n"},
+        {"auth.py": b"secreto = 2\n", **cambio},
+    )
+
+
+@pytest.mark.parametrize("atributo", ["-diff", "binary", "diff=x"])
+def test_a_text_file_its_attributes_hide_is_a_marker_without_binary_content(tmp_path, atributo):
+    d = _tapado(tmp_path, atributo)
+    git(d, "config", "diff.x.binary", "true")
+    [entrada] = _entradas(d)
+    assert (entrada.status, entrada.path, entrada.binary_content) == ("M", "auth.py", False)
+    assert entrada.old_oid and entrada.new_oid and entrada.old_oid != entrada.new_oid
+    if gitctx.git_version(d) >= gitctx.ATTRIBUTES_IGNORED_SINCE:
+        assert _entradas(d, ignore_attributes=True) == []
+
+
+def test_a_binary_rename_is_one_entry_with_both_paths(tmp_path):
+    d = _repo_con(
+        tmp_path,
+        {"a.py": b"x = 1\n", "img.bin": NUL + b"a" * 3000},
+        {"img.bin": None, "img2.bin": NUL + b"a" * 2990 + b"b" * 10},
+    )
+    [entrada] = _entradas(d)
+    assert (entrada.status, entrada.old_path, entrada.new_path) == ("R", "img.bin", "img2.bin")
+    assert entrada.binary_content is True
+
+
+def test_a_gitlink_is_not_taken_for_a_binary(tmp_path):
+    d = _repo_con(tmp_path, {"a.py": b"x = 1\n"}, {"logo.png": PNG})
+    git(d, "update-index", "--add", "--cacheinfo", f"160000,{git(d, 'rev-parse', 'main')},sub")
+    git(d, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "gitlink")
+    [entrada] = _entradas(d)
+    assert (entrada.status, entrada.path, entrada.old_oid) == ("A", "logo.png", None)
+
+
+def test_the_marker_follows_the_nul_heuristic_of_git_at_its_boundary(tmp_path):
+    texto = b"a" * gitctx.FIRST_FEW_BYTES + NUL + b"\n"
+    binario = b"a" * (gitctx.FIRST_FEW_BYTES - 1) + NUL + b"\n"
+    d = _repo_con(tmp_path, {"a.py": b"x = 1\n"}, {"texto.dat": texto, "binario.dat": binario})
+    [entrada] = _entradas(d)
+    assert (entrada.path, entrada.binary_content) == ("binario.dat", True)
+
+    codigo, paquete = _paquete(d, tmp_path, "--inline")
+    assert codigo == 0
+    assert chr(92) + "x00" in paquete
+    assert "carries a NUL byte" in paquete
+    assert '"binario.dat"' in paquete and '"texto.dat"' not in paquete
+
+
+def test_a_png_is_listed_and_does_not_force_the_diff_inside(tmp_path):
+    d = _repo_con(tmp_path, {"a.py": b"x = 1\n"}, {"logo.png": PNG})
+    oid = git(d, "rev-parse", "HEAD:logo.png")
+    codigo, paquete = _paquete(d, tmp_path)
+    assert codigo == 0
+    assert "## The diff under review" not in paquete
+    assert f'    A  "logo.png"  - -> {oid}  (binary content)' in paquete
+
+
+@git_que_ignora_atributos
+def test_attributes_that_hide_text_put_the_diff_inside_the_package(tmp_path):
+    from disensor.pack import ATTRIBUTES_HIDE
+
+    d = _tapado(tmp_path, **{"logo.png": PNG})
+    codigo, paquete = _paquete(d, tmp_path)
+    assert codigo == 0
+    assert "## The diff under review" in paquete and ATTRIBUTES_HIDE in paquete
+    assert "+secreto = 2" in paquete
+    assert '"logo.png"' in paquete and '"auth.py"' not in paquete
+
+
+def test_a_git_that_cannot_ignore_attributes_refuses_a_range_they_hide(tmp_path, monkeypatch, capsys):
+    d = _tapado(tmp_path)
+    monkeypatch.setattr(gitctx, "git_version", lambda cwd: (2, 39))
+    codigo, _ = _paquete(d, tmp_path)
+    salida = capsys.readouterr().out
+    assert codigo == 1
+    assert "auth.py" in salida and "2.41 or later" in salida
+
+
+@git_que_ignora_atributos
+def test_a_hidden_rename_keeps_its_header_when_the_attributes_are_ignored(tmp_path):
+    lineas = "".join(f"linea {n}\n" for n in range(30)).encode()
+    d = _repo_con(
+        tmp_path,
+        {".gitattributes": b"*.js -diff\n", "a.js": lineas},
+        {"a.js": None, "b.js": lineas.replace(b"linea 7\n", b"linea cambiada\n")},
+    )
+    [entrada] = _entradas(d)
+    assert (entrada.status, entrada.old_path, entrada.new_path, entrada.binary_content) == (
+        "R", "a.js", "b.js", False,
+    )
+    base, head = git(d, "rev-parse", "main"), git(d, "rev-parse", "HEAD")
+    assert b"Binary files" in gitctx.diff_bytes(base, head, d)
+    limpio = gitctx.diff_bytes(base, head, d, ignore_attributes=True)
+    assert b"rename from a.js" in limpio and b"rename to b.js" in limpio
+    assert b"+linea cambiada" in limpio and b"Binary files" not in limpio
+
+
+def test_the_command_for_the_agentic_reviewer_reads_no_history_a_graft_can_rewrite(tmp_path):
+    d = tmp_path / "r"
+    d.mkdir()
+    git(d, "init", "-q", "-b", "main")
+    (d / "auth.py").write_text("debil\n", encoding="utf-8")
+    _commit(d, "a")
+    a = git(d, "rev-parse", "HEAD")
+    (d / "auth.py").write_text("endurecido\n", encoding="utf-8")
+    _commit(d, "b")
+    b = git(d, "rev-parse", "HEAD")
+    git(d, "checkout", "-q", "-b", "trabajo")
+    (d / "auth.py").write_text("debil\n", encoding="utf-8")
+    _commit(d, "h")
+    h = git(d, "rev-parse", "HEAD")
+    (d / ".git" / "info").mkdir(exist_ok=True)
+    (d / ".git" / "info" / "grafts").write_text(f"{h} {a}\n", encoding="utf-8")
+    argv = DIFF_COMMAND.format(base=b, head=h).split()
+    salida = subprocess.run(argv, cwd=d, capture_output=True, text=True, check=True).stdout
+    assert "-endurecido" in salida and "+debil" in salida
+
+
+def test_of_a_large_blob_only_the_bytes_the_heuristic_looks_at_are_read(tmp_path, monkeypatch):
+    grande = 4 * 1024 * 1024
+    d = _repo_con(tmp_path, {"g.bin": b"\0" + b"x" * grande}, {"g.bin": b"\0" + b"y" * grande})
+    leidos = []
+    real = subprocess.Popen
+
+    class Contado(real):
+        def __init__(self, args, *a, **kw):
+            super().__init__(args, *a, **kw)
+            if "cat-file" in args:
+                leer = self.stdout.read
+
+                class Lector:
+                    def read(self_, n=-1):
+                        datos = leer(n)
+                        leidos.append(len(datos))
+                        return datos
+
+                    def __getattr__(self_, nombre):
+                        return getattr(self.stdout_real, nombre)
+
+                self.stdout_real, self.stdout = self.stdout, Lector()
+
+    monkeypatch.setattr(subprocess, "Popen", Contado)
+    [entrada] = _entradas(d)
+    assert entrada.binary_content is True
+    assert leidos and max(leidos) <= gitctx.FIRST_FEW_BYTES

@@ -9,9 +9,12 @@ against real repositories with real ranges. Faking git here would test the mock.
 """
 from __future__ import annotations
 
+import http.server
 import json
 import os
+import socket
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -19,6 +22,7 @@ import pytest
 from disensor import gate as gate_module
 from disensor.cli import build_parser
 from disensor.gate import SCOPE_LINES_MAX, UNDECIDABLE, event_key, run_gate, scope_lines
+from disensor.render import MARKER
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "spec" / "examples"
 PLAN = json.loads((EXAMPLES / "example_1_plan_gate.json").read_text(encoding="utf-8"))
@@ -323,6 +327,116 @@ def test_a_floor_path_changed_after_the_review_is_never_exempt(repo, capsys):
     assert repo.run(base, head) == 1
     text = out(capsys)
     assert "[G6]" in text and "[G7]" in text
+
+
+def _reviewed_with_hardened_auth(repo) -> tuple[str, str]:
+    repo.write("src/auth.py", "weak")
+    base = repo.commit("auth")
+    repo.write("src/app.py", "endpoint")
+    repo.write("src/auth.py", "hardened")
+    reviewed = repo.commit("feat: endpoint and hardened auth")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    return base, reviewed
+
+
+def test_a_path_reverted_after_the_review_loses_the_witness(repo, capsys):
+    """(used to pass) `auth.py` salia del rango y nadie miraba que habia cambiado."""
+    base, _ = _reviewed_with_hardened_auth(repo)
+    repo.write("src/auth.py", "weak")
+    head = repo.commit("revert auth")
+    assert repo.run(base, head) == 1
+    text = out(capsys)
+    assert "[G7]" in text and "back to its state at the base" in text and "`src/auth.py`" in text
+    assert "[G6]" not in text
+
+
+def test_a_review_of_the_head_rescues_a_pr_with_a_reverted_path(repo, capsys):
+    base, _ = _reviewed_with_hardened_auth(repo)
+    repo.write("src/auth.py", "weak")
+    reverted = repo.commit("revert auth")
+    repo.artifact("diff", head=reverted, base=base)
+    head = repo.commit("docs(residue) again")
+    assert repo.run(base, head) == 0
+
+
+def test_an_exempt_path_reverted_after_the_review_keeps_the_witness(repo, capsys):
+    repo.config(EXEMPT_CHANGELOG)
+    repo.write("CHANGELOG.md", "old")
+    base = repo.commit("chore: scope")
+    repo.write("src/app.py", "reviewed")
+    repo.write("CHANGELOG.md", "new")
+    reviewed = repo.commit("feat")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    repo.write("CHANGELOG.md", "old")
+    head = repo.commit("chore: changelog back")
+    assert repo.run(base, head) == 0
+
+
+def test_a_declaration_of_the_pr_withdrawn_after_the_last_review_keeps_the_witness(repo, capsys):
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/app.py", "first")
+    first = repo.commit("feat")
+    old = repo.artifact("diff", head=first, base=base)
+    repo.commit("docs(residue) first")
+    repo.write("src/app.py", "second")
+    second = repo.commit("feat again")
+    repo.artifact("diff", head=second, base=base)
+    repo.commit("docs(residue) second")
+    repo.git("rm", "-q", old)
+    head = repo.commit("docs(residue): the first one goes")
+    assert repo.run(base, head) == 0
+
+
+def test_code_in_the_evidence_directory_removed_after_the_review_loses_the_witness(repo, capsys):
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/app.py", "reviewed")
+    repo.write(".residue/helper.py", "guard()")
+    reviewed = repo.commit("feat with a helper")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    repo.git("rm", "-q", ".residue/helper.py")
+    head = repo.commit("helper gone")
+    assert repo.run(base, head) == 1
+    assert "`.residue/helper.py`" in out(capsys)
+
+
+@pytest.mark.parametrize("retirado", ["configuracion", "otro_nombre", "invalida"])
+def test_a_json_withdrawn_from_the_evidence_that_was_no_declaration_loses_the_witness(retirado, repo, capsys):
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/app.py", "auth = load('.residue/security.json')")
+    if retirado == "configuracion":
+        path = ".residue/security.json"
+        repo.write(path, '{"auth": true}')
+    elif retirado == "otro_nombre":
+        path = repo.artifact("diff", head=base, base=base, name="copia")
+    else:
+        evento = "0badc0de-1a2b-4c3d-8e5f-6a7b8c9d0e1f"
+        path = f".residue/{evento}.json"
+        repo.write(path, json.dumps({"event": {"event_id": evento}, "auth": True}))
+    reviewed = repo.commit("feat that reads a file of the evidence")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    repo.git("rm", "-q", path)
+    head = repo.commit("the file goes")
+    assert repo.run(base, head) == 1
+    text = out(capsys)
+    assert "[G7]" in text and f"`{path}`" in text
+
+
+def test_a_workflow_restored_after_the_review_loses_the_witness(repo, capsys):
+    repo.write(".github/workflows/ci.yml", "on: pull_request")
+    base = repo.commit("ci")
+    repo.write("src/app.py", "reviewed")
+    repo.write(".github/workflows/ci.yml", "on: [pull_request, push]")
+    reviewed = repo.commit("feat and ci")
+    repo.artifact("diff", head=reviewed, base=base)
+    repo.commit("docs(residue)")
+    repo.write(".github/workflows/ci.yml", "on: pull_request")
+    head = repo.commit("ci back")
+    assert repo.run(base, head) == 1
+    assert "`.github/workflows/ci.yml`" in out(capsys)
 
 
 def test_scope_cannot_lower_the_floor_on_workflows(repo, capsys):
@@ -742,6 +856,146 @@ def test_reviewed_commit_outside_the_pr_fails(repo, capsys):
     assert "[G5]" in out(capsys)
 
 
+def test_a_tag_named_like_the_abbreviated_head_does_not_revive_a_stale_declaration(repo, capsys):
+    """(used to pass) rev-parse prefiere un ref al prefijo de un objeto."""
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/app.py", "reviewed")
+    code = repo.commit("feat")
+    repo.artifact("diff", head=code[:7], base=base)
+    repo.commit("docs(residue)")
+    repo.write("src/app.py", "changed after the review")
+    head = repo.commit("after the review")
+    assert repo.run(base, head) == 1
+    out(capsys)
+    repo.git("tag", code[:7], head)
+    assert repo.run(base, head) == 1
+    assert "[G6]" in out(capsys)
+
+
+def test_a_tag_named_like_the_abbreviated_base_does_not_stand_in_for_the_merge_base(repo, capsys):
+    """(used to pass)"""
+    base = repo.git("rev-parse", "HEAD")
+    repo.git("checkout", "-q", "-b", "side")
+    repo.write("side.txt", "unrelated")
+    side = repo.commit("side commit")
+    repo.git("checkout", "-q", "main")
+    repo.write("src/app.py", "code")
+    code = repo.commit("feat")
+    repo.artifact("diff", head=code, base=side[:7])
+    head = repo.commit("docs(residue)")
+    repo.git("tag", side[:7], base)
+    assert repo.run(base, head) == 1
+    assert "[G5]" in out(capsys)
+
+
+def test_an_abbreviated_hash_two_commits_share_names_neither_even_with_a_tag(repo):
+    """Exigir que el commit resuelto empiece con lo declarado no alcanza: dos
+    commits pueden compartir siete caracteres, y el tag elegia cualquiera."""
+    import hashlib
+
+    from disensor.gitctx import GitError, resolve_declared_commit
+
+    empty_tree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    seen: dict[str, tuple[str, bytes]] = {}
+    for i in range(1_000_000):
+        body = f"tree {empty_tree}\nauthor t <t@x> 0 +0000\ncommitter t <t@x> 0 +0000\n\nm{i}\n".encode()
+        oid = hashlib.sha1(b"commit %d\0" % len(body) + body).hexdigest()
+        if oid[:7] in seen:
+            pair = [seen[oid[:7]], (oid, body)]
+            break
+        seen[oid[:7]] = (oid, body)
+    for oid, body in pair:
+        written = subprocess.run(
+            ["git", "hash-object", "-t", "commit", "-w", "--stdin"],
+            cwd=repo.path, input=body, capture_output=True, check=True,
+        ).stdout.decode().strip()
+        assert written == oid
+    (first, _), (second, _) = pair
+    repo.git("tag", first[:7], second)
+    with pytest.raises(GitError, match="share that prefix"):
+        resolve_declared_commit(first[:7], repo.path)
+    assert resolve_declared_commit(first, repo.path) == first
+    assert resolve_declared_commit(second[:12], repo.path) == second
+
+
+# --- submodules ---------------------------------------------------------------
+
+def _submodule_with_ignore_all(repo, tmp_path_factory) -> tuple[Repo, str]:
+    sub = Repo(tmp_path_factory.mktemp("sub"))
+    sub.write("lib.py", "ok")
+    sub.commit("base")
+    repo.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.path.as_posix(), "lib")
+    repo.git("config", "-f", ".gitmodules", "submodule.lib.ignore", "all")
+    return sub, repo.commit("submodule with ignore = all")
+
+
+def _move_gitlink(repo, sub, content: str) -> str:
+    # Sin `add -A`: con ignore = all, git devolveria el gitlink al commit del checkout.
+    sub.write("evil.py", content)
+    moved = sub.commit("move")
+    repo.git("update-index", "--cacheinfo", f"160000,{moved},lib")
+    repo.git("commit", "-q", "-m", "move the gitlink")
+    return repo.git("rev-parse", "HEAD")
+
+
+def test_a_gitlink_move_hidden_by_ignore_all_needs_a_declaration(repo, tmp_path_factory, capsys):
+    """(used to pass) git lee `ignore = all` del .gitmodules del checkout, no de
+    los commits comparados."""
+    sub, base = _submodule_with_ignore_all(repo, tmp_path_factory)
+    head = _move_gitlink(repo, sub, "evil()")
+    assert repo.run(base, head) == 1
+    assert "[G1]" in out(capsys)
+
+
+def test_a_declared_gitlink_move_passes_and_the_inline_diff_shows_both_commits(repo, tmp_path_factory):
+    from disensor.gitctx import diff_bytes
+
+    sub, base = _submodule_with_ignore_all(repo, tmp_path_factory)
+    moved = _move_gitlink(repo, sub, "evil()")
+    path = repo.artifact("diff", head=moved, base=base)
+    repo.git("add", path)
+    repo.git("commit", "-q", "-m", "docs(residue)")
+    assert repo.run(base, repo.git("rev-parse", "HEAD")) == 0
+    assert diff_bytes(base, moved, repo.path).count(b"Subproject commit") == 2
+
+
+def test_a_gitlink_moved_after_the_review_makes_the_declaration_stale(repo, tmp_path_factory, capsys):
+    sub, base = _submodule_with_ignore_all(repo, tmp_path_factory)
+    reviewed = _move_gitlink(repo, sub, "reviewed()")
+    path = repo.artifact("diff", head=reviewed, base=base)
+    repo.git("add", path)
+    repo.git("commit", "-q", "-m", "docs(residue)")
+    head = _move_gitlink(repo, sub, "evil()")
+    assert repo.run(base, head) == 1
+    assert "[G6]" in out(capsys)
+
+
+# --- replacement objects and grafts -------------------------------------------
+
+def test_a_replace_ref_does_not_hide_an_undeclared_change(repo, capsys):
+    """(used to pass) con el head reemplazado por la base, git no veia ningun cambio."""
+    base = repo.git("rev-parse", "HEAD")
+    repo.write("src/evil.py", "undeclared")
+    head = repo.commit("feat undeclared")
+    repo.git("replace", head, base)
+    assert repo.git("diff-tree", "--name-only", "-r", base, head) == ""
+    assert repo.run(base, head) == 1
+    assert "[G1]" in out(capsys)
+
+
+def test_a_graft_does_not_rewrite_the_ancestry_the_gate_reads(repo):
+    from disensor.gitctx import is_ancestor
+
+    root = repo.git("rev-parse", "HEAD")
+    repo.write("src/a.py", "one")
+    repo.commit("one")
+    repo.write("src/a.py", "two")
+    tip = repo.commit("two")
+    (repo.path / ".git" / "info").mkdir(exist_ok=True)
+    (repo.path / ".git" / "info" / "grafts").write_text(f"{tip}\n", encoding="utf-8")
+    assert is_ancestor(root, tip, repo.path)
+
+
 # --- configuration ------------------------------------------------------------
 
 @pytest.mark.parametrize("directory", ["", ".", "/abs", "../escape", "a/../.."])
@@ -1037,3 +1291,232 @@ def test_scope_applied_has_a_ceiling(repo, capsys):
 def test_scope_lines_stop_at_the_character_budget():
     notas = ["x" * 9_000] * 5
     assert scope_lines(notas) == [notas[0], notas[1], "and 3 more path(s), judged by the same policy"]
+
+
+PULL = "/api/v3/repos/mio/repo/pulls/7"
+RAMA = "/api/v3/repos/mio/repo/git/ref/heads/main"
+COMENTARIOS = "/api/v3/repos/mio/repo/issues/7/comments"
+
+
+class _Api:
+    def __init__(self):
+        self.rutas: dict = {}
+        self.pedidos: list = []
+        self.despues: dict = {}
+
+    def responde(self, metodo: str, ruta: str, cuerpo, status: int = 200) -> None:
+        datos = cuerpo if isinstance(cuerpo, bytes) else json.dumps(cuerpo).encode("utf-8")
+        self.rutas[(metodo, ruta)] = (status, datos)
+
+
+@pytest.fixture
+def api(monkeypatch):
+    estado = _Api()
+
+    class Manejador(http.server.BaseHTTPRequestHandler):
+        def _responder(self):
+            largo = int(self.headers.get("Content-Length") or 0)
+            cuerpo = self.rfile.read(largo) if largo else b""
+            estado.pedidos.append((self.command, self.path, self.headers.get("Authorization"), cuerpo))
+            clave = (self.command, self.path.split("?")[0])
+            status, datos = estado.rutas.get(clave, (404, b"{}"))
+            if clave in estado.despues:
+                estado.despues.pop(clave)()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(datos)))
+            self.end_headers()
+            self.wfile.write(datos)
+
+        do_GET = do_PATCH = do_POST = _responder
+
+        def log_message(self, *args):
+            pass
+
+    servidor = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Manejador)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    for variable in ("HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    monkeypatch.setenv("GITHUB_API_URL", f"http://127.0.0.1:{servidor.server_port}/api/v3/")
+    monkeypatch.setenv("GITHUB_TOKEN", "token-de-prueba")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "mio/repo")
+    yield estado
+    servidor.shutdown()
+    servidor.server_close()
+
+
+def _evento(tmp_path_factory, monkeypatch, base: str, head: str) -> None:
+    event = tmp_path_factory.mktemp("event") / "event.json"
+    event.write_text(json.dumps({
+        "pull_request": {"number": 7, "base": {"sha": base}, "head": {"sha": head}},
+        "repository": {"full_name": "mio/repo"},
+    }), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+
+
+def _pull(head: str, number: int = 7, repo: str = "mio/repo", ref: str = "main", base_sha: str = "0" * 40) -> dict:
+    return {
+        "number": number,
+        "base": {"ref": ref, "sha": base_sha, "repo": {"full_name": repo}},
+        "head": {"sha": head},
+    }
+
+
+def _rama(punta: str, ref: str = "main", tipo: str = "commit") -> dict:
+    return {"ref": f"refs/heads/{ref}", "object": {"sha": punta, "type": tipo}}
+
+
+def _pr_en(api, punta: str, head: str) -> None:
+    api.responde("GET", PULL, _pull(head))
+    api.responde("GET", RAMA, _rama(punta))
+
+
+def _desde_el_evento(repo, post: bool = False) -> int:
+    return run_gate(directory=".residue", config_path="disensor.config.json", base=None, head=None,
+                    repo_dir=repo.path, post=post, report=False)
+
+
+def _base_que_se_relajo(repo) -> tuple[str, str, str]:
+    repo.config({**CONFIG, "gate": {"required": False}})
+    vieja = repo.commit("chore: relaja la politica")
+    repo.git("checkout", "-q", "-b", "pr")
+    repo.write("src/app.py", "code")
+    head = repo.commit("feat sin declaracion")
+    repo.git("checkout", "-q", "main")
+    repo.config(CONFIG)
+    actual = repo.commit("chore: la vuelve a endurecer")
+    repo.git("checkout", "-q", "pr")
+    return vieja, actual, head
+
+
+def test_the_gate_judges_the_tip_of_the_target_and_not_the_base_of_the_event_or_the_pr(
+        repo, api, monkeypatch, tmp_path_factory):
+    vieja, actual, head = _base_que_se_relajo(repo)
+    assert repo.run(vieja, head, report=False) == 0
+    _evento(tmp_path_factory, monkeypatch, vieja, head)
+    api.responde("GET", PULL, _pull(head, base_sha=vieja))
+    api.responde("GET", RAMA, _rama(actual))
+    assert _desde_el_evento(repo) == 1
+    assert [p[:3] for p in api.pedidos] == [
+        ("GET", PULL, "Bearer token-de-prueba"), ("GET", RAMA, "Bearer token-de-prueba"),
+    ]
+
+
+def test_the_tip_of_a_branch_is_read_by_its_quoted_name(repo, api, monkeypatch, tmp_path_factory):
+    base, head = declared_pr(repo)
+    _evento(tmp_path_factory, monkeypatch, base, head)
+    api.responde("GET", PULL, _pull(head, ref="release/1.x#2"))
+    api.responde("GET", "/api/v3/repos/mio/repo/git/ref/heads/release/1.x%232", _rama(base, ref="release/1.x#2"))
+    assert _desde_el_evento(repo) == 0
+
+
+def test_a_declared_pr_read_from_the_event_passes_with_its_current_base(repo, api, monkeypatch, tmp_path_factory):
+    base, head = declared_pr(repo)
+    _evento(tmp_path_factory, monkeypatch, base, head)
+    _pr_en(api, base, head)
+    assert _desde_el_evento(repo) == 0
+
+
+def test_a_current_base_missing_from_the_checkout_fails_closed(repo, api, monkeypatch, tmp_path_factory, capsys):
+    base, head = declared_pr(repo)
+    _evento(tmp_path_factory, monkeypatch, base, head)
+    _pr_en(api, "1" * 40, head)
+    assert _desde_el_evento(repo) == UNDECIDABLE
+    assert "the target branch moved after it was fetched" in out(capsys)
+
+
+def _puerto_cerrado() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.mark.parametrize("caso", [
+    "401", "403", "500", "json", "lista", "nulo", "texto", "otro_numero", "otro_repo", "sin_rama",
+    "rama_404", "rama_otra", "rama_tag", "rama_lista", "sin_token", "caida",
+])
+def test_without_the_current_base_there_is_no_verdict(caso, repo, api, monkeypatch, tmp_path_factory, capsys):
+    base, head = declared_pr(repo)
+    _evento(tmp_path_factory, monkeypatch, base, head)
+    _pr_en(api, base, head)
+    if caso in ("401", "403", "500"):
+        api.responde("GET", PULL, {"message": "no"}, status=int(caso))
+    elif caso == "json":
+        api.responde("GET", PULL, b"<html>no es json</html>")
+    elif caso in ("lista", "nulo", "texto"):
+        api.responde("GET", PULL, {"lista": [], "nulo": None, "texto": "x"}[caso])
+    elif caso == "otro_numero":
+        api.responde("GET", PULL, _pull(head, number=8))
+    elif caso == "otro_repo":
+        api.responde("GET", PULL, _pull(head, repo="otro/repo"))
+    elif caso == "sin_rama":
+        api.responde("GET", PULL, _pull(head, ref=""))
+    elif caso == "rama_404":
+        api.responde("GET", RAMA, {"message": "Not Found"}, status=404)
+    elif caso == "rama_otra":
+        api.responde("GET", RAMA, _rama(base, ref="otra"))
+    elif caso == "rama_tag":
+        api.responde("GET", RAMA, _rama(base, tipo="tag"))
+    elif caso == "rama_lista":
+        api.responde("GET", RAMA, [_rama(base)])
+    elif caso == "sin_token":
+        monkeypatch.delenv("GITHUB_TOKEN")
+    else:
+        monkeypatch.setenv("GITHUB_API_URL", f"http://127.0.0.1:{_puerto_cerrado()}/api/v3")
+    assert _desde_el_evento(repo) == UNDECIDABLE
+    assert ("GITHUB_TOKEN is not set" if caso == "sin_token" else "there is no verdict") in out(capsys)
+
+
+def test_an_explicit_base_does_not_ask_the_api(repo, api, monkeypatch, tmp_path_factory):
+    base, head = declared_pr(repo)
+    _evento(tmp_path_factory, monkeypatch, "1" * 40, head)
+    assert run_gate(directory=".residue", config_path="disensor.config.json", base=base, head=None,
+                    repo_dir=repo.path, post=False, report=False) == 0
+    assert api.pedidos == []
+
+
+def _comentarios(api) -> None:
+    api.responde("GET", COMENTARIOS, [
+        {"id": 5, "body": "otro", "user": {"type": "User"}},
+        {"id": 9, "body": MARKER + " viejo", "user": {"type": "Bot"}},
+    ])
+    api.responde("PATCH", "/api/v3/repos/mio/repo/issues/comments/9", {"id": 9})
+
+
+def test_a_run_on_an_old_head_leaves_the_comment_alone(repo, api, monkeypatch, tmp_path_factory, capsys):
+    base, head = declared_pr(repo)
+    _evento(tmp_path_factory, monkeypatch, base, head)
+    resumen = tmp_path_factory.mktemp("resumen") / "resumen.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(resumen))
+    _pr_en(api, base, "2" * 40)
+    _comentarios(api)
+    assert run_gate(directory=".residue", config_path="disensor.config.json", base=base, head=head,
+                    repo_dir=repo.path, post=True, report=False) == 0
+    assert [(p[0], p[1].split("?")[0]) for p in api.pedidos] == [("GET", COMENTARIOS), ("GET", PULL)]
+    assert "[gate] comment not touched" in out(capsys)
+    assert f"This run judged {head}, and the pull request is now at {'2' * 40}" in resumen.read_text(encoding="utf-8")
+
+
+def test_a_head_that_moves_while_the_comments_are_read_leaves_the_comment_alone(
+        repo, api, monkeypatch, tmp_path_factory, capsys):
+    base, head = declared_pr(repo)
+    _evento(tmp_path_factory, monkeypatch, base, head)
+    _pr_en(api, base, head)
+    _comentarios(api)
+    api.despues[("GET", COMENTARIOS)] = lambda: api.responde("GET", PULL, _pull("2" * 40))
+    assert _desde_el_evento(repo, post=True) == 0
+    assert [p[0] for p in api.pedidos if p[0] != "GET"] == []
+    assert "[gate] comment not touched" in out(capsys)
+
+
+def test_a_run_on_the_current_head_updates_the_gate_comment(repo, api, monkeypatch, tmp_path_factory, capsys):
+    base, head = declared_pr(repo)
+    _evento(tmp_path_factory, monkeypatch, base, head)
+    _pr_en(api, base, head)
+    _comentarios(api)
+    assert _desde_el_evento(repo, post=True) == 0
+    assert [p[:2] for p in api.pedidos if p[0] != "GET"] == [
+        ("PATCH", "/api/v3/repos/mio/repo/issues/comments/9"),
+    ]
+    assert "[gate] comment updated" in out(capsys)

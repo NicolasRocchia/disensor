@@ -184,6 +184,7 @@ def caminos(repo: Path) -> list:
     return [
         lambda: gitctx.repo_root(repo),
         lambda: gitctx.resolve_commit("HEAD", repo),
+        lambda: gitctx.resolve_declared_commit(head[:7], repo),
         lambda: gitctx.merge_base(head, head, repo),
         lambda: gitctx.is_ancestor(head, head, repo),
         lambda: gitctx.changed_paths(head, head, repo),

@@ -38,6 +38,7 @@ from disensor.report import (
     STATE_NAME,
     E,
     Source,
+    report_mode,
     aggregate,
     build_html,
     group_repository,
@@ -657,6 +658,26 @@ def test_the_footer_names_the_repository_of_the_directory_not_the_one_the_comman
     assert "Generado desde <code>suelto</code> " in page and "en el commit" not in page
 
 
+def test_the_footer_counts_a_submodule_moved_under_the_directory_even_with_ignore_all(tmp_path):
+    from disensor.report import describe_source
+
+    git = lambda cwd, *a: subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True, check=True)
+    sub, repo = tmp_path / "sub", tmp_path / "repo"
+    git_repo(sub)
+    write(sub, "lib.py", "ok")
+    commit_all(sub, "base")
+    git_repo(repo)
+    write(repo / ".residue", "a.json", example("example_2_diff_gate.json"))
+    commit_all(repo, "base")
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.as_posix(), ".residue/lib")
+    git(repo, "config", "-f", ".gitmodules", "submodule..residue/lib.ignore", "all")
+    commit_all(repo, "submodule")
+    write(repo / ".residue" / "lib", "moved.py", "x")
+    git(repo / ".residue" / "lib", "add", "-A")
+    git(repo / ".residue" / "lib", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "move")
+    assert describe_source(repo / ".residue").uncommitted == 1
+
+
 def test_a_destination_git_tracks_is_never_overwritten(tmp_path, monkeypatch, capsys):
     """El informe es derivado y nunca versionado: un --out equivocado no se
     lleva un archivo trackeado."""
@@ -718,19 +739,66 @@ def test_a_failed_write_leaves_the_previous_report_intact(tmp_path, monkeypatch)
     no deja un archivo truncado que no es ni el viejo ni el nuevo."""
     out = tmp_path / "informe.html"
     write_html(out, "<p>viejo</p>")
-    original = Path.write_bytes
+    original = os.fdopen
 
-    def disk_full(self, data):
-        if self.name.endswith(".tmp"):
-            original(self, data[: len(data) // 2])
+    class DiscoLleno:
+        def __init__(self, f):
+            self.f = f
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.f.close()
+
+        def write(self, data):
+            self.f.write(data[: len(data) // 2])
             raise OSError(28, "No space left on device")
-        return original(self, data)
 
-    monkeypatch.setattr(Path, "write_bytes", disk_full)
+    monkeypatch.setattr(os, "fdopen", lambda fd, mode: DiscoLleno(original(fd, mode)))
     with pytest.raises(OSError):
         write_html(out, "<p>nuevo y mucho mas largo que el anterior</p>")
     assert out.read_text(encoding="utf-8") == "<p>viejo</p>"
-    assert not list(tmp_path.glob("*.tmp"))
+    assert [p.name for p in tmp_path.iterdir()] == ["informe.html"]
+
+
+@pytest.mark.parametrize("plantado", ["archivo", "enlace"])
+def test_a_file_waiting_next_to_the_report_is_not_written_through(tmp_path, plantado):
+    out = tmp_path / "informe.html"
+    ajeno = tmp_path / "ajeno.txt"
+    ajeno.write_text("ajeno", encoding="utf-8")
+    al_lado = tmp_path / "informe.html.tmp"
+    if plantado == "archivo":
+        al_lado.write_text("ajeno", encoding="utf-8")
+    else:
+        try:
+            al_lado.symlink_to(ajeno)
+        except OSError:
+            pytest.skip("this machine does not let the test create a symbolic link")
+    write_html(out, "<p>nuevo</p>")
+    assert out.read_text(encoding="utf-8") == "<p>nuevo</p>" and not out.is_symlink()
+    assert al_lado.read_text(encoding="utf-8") == "ajeno"
+    assert ajeno.read_text(encoding="utf-8") == "ajeno"
+
+
+def test_a_report_written_again_keeps_the_mode_it_had(tmp_path):
+    out = tmp_path / "informe.html"
+    write_html(out, "<p>viejo</p>")
+    os.chmod(out, 0o444)
+    try:
+        assert report_mode(out) == 0o444
+    finally:
+        os.chmod(out, 0o644)
+    if os.name != "nt":
+        os.chmod(out, 0o644)
+        write_html(out, "<p>nuevo</p>")
+        assert out.stat().st_mode & 0o777 == 0o644
+
+
+def test_a_new_report_gets_the_mode_the_umask_leaves():
+    mascara = os.umask(0)
+    os.umask(mascara)
+    assert report_mode(Path("no-existe") / "informe.html") == 0o666 & ~mascara
 
 
 # --- the consent behind the round (#84) ----------------------------------------
@@ -796,3 +864,13 @@ def test_a_link_to_a_declaration_clears_the_filter_that_hides_it(tmp_path):
     assert page.count("mostrarDecl(") == 3
     for control in ('id="q"', 'id="f-atencion"', 'id="lista"'):
         assert control in page
+
+
+def test_an_absence_with_items_lists_them_in_its_card(tmp_path):
+    a = example("example_2_diff_gate.json")
+    a["residue"]["declared_absence"] = True
+    write(tmp_path / ".residue", f"{a['event']['event_id']}.json", a)
+    page = html_of(tmp_path / ".residue")
+    tarjeta = page.split('<p class="ausencia">', 1)[1].split("</details>", 1)[0]
+    for item in a["residue"]["items"]:
+        assert E(item["description"]) in tarjeta

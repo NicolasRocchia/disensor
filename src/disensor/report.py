@@ -31,7 +31,9 @@ import html
 import json
 import os
 import re
+import stat
 import sys
+import tempfile
 import webbrowser
 from collections import Counter
 from dataclasses import dataclass
@@ -1117,7 +1119,9 @@ def _declaration_block(d: dict, model: Model) -> str:
     ficha_html = "".join(f"<div><dt>{E(k)}</dt><dd>{v}</dd></div>" for k, v in ficha)
 
     if d["absence"]:
-        residue = f'<p class="ausencia">{E(d["declaration"] or "")}</p>'
+        residue = f'<p class="ausencia">{E(d["declaration"] or "")}</p>' + "".join(
+            _item_row(it, model) for it in d["items"]
+        )
     else:
         residue = "".join(_item_row(it, model) for it in d["items"]) or '<div class="vacio">Sin ítems.</div>'
     alive_html = ""
@@ -1760,15 +1764,39 @@ def write_html(out: Path, page: str) -> None:
     Written next to the destination and moved into place, so a write that
     fails halfway (disk full, interruption) leaves the previous report intact
     instead of a truncated file that is neither the old one nor the new one.
+    The file next to it is a new one with a name of its own: a fixed name could
+    already be there as a link, and writing through it overwrote what it points to.
     """
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(out.name + ".tmp")
+    data = page.replace("\r\n", "\n").encode("utf-8")
+    modo = report_mode(out)
+    fd, tmp = tempfile.mkstemp(prefix=f".{out.name}.", suffix=".tmp", dir=out.parent)
     try:
-        tmp.write_bytes(page.replace("\r\n", "\n").encode("utf-8"))
+        if os.name != "nt":
+            os.fchmod(fd, modo)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
         os.replace(tmp, out)
-    finally:
-        if tmp.exists():
-            tmp.unlink()
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def report_mode(out: Path) -> int:
+    # mkstemp crea con 0600: sin esto, regenerar un informe que leia un
+    # servidor u otro usuario lo dejaba ilegible para ellos.
+    try:
+        actual = os.lstat(out)
+    except FileNotFoundError:
+        actual = None
+    if actual is not None and stat.S_ISREG(actual.st_mode):
+        return stat.S_IMODE(actual.st_mode)
+    mascara = os.umask(0)
+    os.umask(mascara)
+    return 0o666 & ~mascara
 
 
 def summary_line(declarations: list[dict], unreadable: list[Unreadable], out: Path, prefix: str = "") -> str:
@@ -1901,7 +1929,8 @@ def describe_source(directory: Path, since: date | None = None, total: int | Non
     try:
         commit = gitctx._git(["rev-parse", "--short", "HEAD"], source_root).strip() or None
         status = gitctx.run_git(
-            ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", rel], source_root,
+            ["status", "--porcelain=v1", "-z", "--untracked-files=all", gitctx.SUBMODULES_VISIBLE, "--", rel],
+            source_root,
         )
         if status.returncode == 0:
             uncommitted = len([f for f in status.stdout.split("\0") if f])

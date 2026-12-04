@@ -61,7 +61,7 @@ round without installing anything.
 
 Three things here can be checked instead of believed. This repository goes
 through its own gate: its pull requests carry their declarations under
-[`.residue/`](https://github.com/NicolasRocchia/disensor/tree/main/.residue), and [CI](https://github.com/NicolasRocchia/disensor/blob/main/.github/workflows/ci.yml) runs this Action on them. An external
+[`.residue/`](https://github.com/NicolasRocchia/disensor/tree/main/.residue), and [CI](https://github.com/NicolasRocchia/disensor/blob/main/.github/workflows/disensor.yml) runs this Action on them. An external
 reader cloned the v0.9.4 tag and ran both implementations cold, 89 vectors and
 28 ordinality cases with zero divergences
 ([message of 31 August 2026 on the W3C public-agent-conformance list](https://lists.w3.org/Archives/Public/public-agent-conformance/2026Aug/0006.html));
@@ -298,7 +298,12 @@ Resulting config:
 And the workflow (see `docs/ejemplo-workflow.yml`):
 
 ```yaml
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+concurrency:
+  group: disensor-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 permissions:
   contents: read
   pull-requests: write
@@ -317,7 +322,27 @@ posts the result as a comment (updated in place on every push). Everything it
 decides comes from git objects in the `merge-base..head` range, never from the
 working tree: on a `pull_request` event the checkout leaves the synthetic merge
 commit while `head.sha` points at the real head, so reading from disk would
-classify one tree and validate another.
+classify one tree and validate another. The four `types` are there on purpose:
+with `edited`, changing the base of the PR runs the gate again, and without it
+the check stays green from the old base. Do not filter it with `if:`: a skipped
+job counts as passed for a required check.
+
+The base it judges is not the one in the event. A re-run reuses the event as it
+was, base included, so on a `pull_request` event the gate asks the GitHub API
+for the pull request as it is now and then for the tip of the branch it
+targets, and judges that tip. That takes `GITHUB_TOKEN` with
+`pull-requests: read` and `contents: read`, which the workflow `disensor init`
+writes grants and the Action passes; if the API cannot be read, refuses, or
+answers for another pull request or another branch, the gate exits with `6`,
+and if that tip is not in the checkout (the target moved after the fetch) it
+exits with `6` and asks for another run. With an explicit `--base` it asks
+nothing. Only a run on the current head updates the comment: the head is
+checked right before writing, and a run on an older head says so in its job
+summary and leaves the comment alone. The check and the write are two calls,
+so a push between them can still leave the comment one head behind; the
+required check is the verdict, not the comment. What has not been tested on
+GitHub is which check a required check counts when an older run is re-run after
+a newer one finished.
 
 ## The orchestrated round
 
@@ -402,6 +427,23 @@ quoting included), and on Windows a `.cmd` or `.bat` launcher never gets it,
 because cmd.exe cuts an argument at its first line break. A reviewer that does
 not fit is skipped and the chain moves on; if none fits, the round exits with
 `4` and says why.
+
+**What git shows as binary.** A file git shows as binary reaches the reviewer as
+one marker line, without its content. The package lists every such file of the
+range with the objects of both sides, so the reviewer can read them from the
+checkout with `git --no-replace-objects cat-file -p` or report them as a gap, and `disensor new
+--round` adds an `execution_gap` item with a `FILL_IN` that keeps the
+declaration from validating until someone says whether they were read. When git
+shows a file as binary and its first 8000 bytes hold no NUL, something other
+than its content decided it, such as the repository's own attributes (`-diff`,
+`binary`, a diff driver): then the diff travels inside the package for every
+reviewer, the agentic one included, made without the repository's attributes,
+which takes git 2.41 or later; with an older git the round and `pack` refuse and
+name the files. The command the agentic reviewer is given compares the two
+commits without recomputing the merge base, reads no replace refs, no external
+diff and no textconv, and a NUL in the diff travels escaped. Two
+things stay out of reach: of a file in Git LFS the range holds a pointer, and of
+a submodule a commit id, so the reviewer sees neither the content nor the code.
 
 **What runs alone, and where you come in.** The runner asks the policy whether a
 round is required at all (a change that only touches exempt paths does not spend
@@ -630,7 +672,7 @@ This is a requirement, not a suggestion. The gate runs inside the workflow it
 audits, so there is a boundary no code of its own can cross and the platform has
 to resolve:
 
-- **Strict required check** on `pull_request`, so that the check has to correspond to the latest head. The merge queue is not supported: on a `merge_group` event the gate exits 6 and says so, because the range of a merge group can gather several pull requests and G5 to G7 would be judged over commits no pull request gate saw together. A queue that requires this check does not advance.
+- **Strict required check** on `pull_request`, so that the check has to correspond to the latest head. It also has to run again when the base of the PR changes, which is the `edited` type of the event, and its job carries no `if:`, `needs:` or `continue-on-error:`: a job skipped by a condition, or because a job it needs failed, counts as passed, and `continue-on-error` turns a failing gate green. An `edited` event made with a workflow's `GITHUB_TOKEN` starts no workflow, so automation that retargets pull requests has to do it with another identity, such as a GitHub App, or the gate does not run again. The merge queue is not supported: on a `merge_group` event the gate exits 6 and says so, because the range of a merge group can gather several pull requests and G5 to G7 would be judged over commits no pull request gate saw together. A queue that requires this check does not advance.
 - **CODEOWNERS** over the effective configuration path (it may not be called `disensor.config.json` if `--config` is used) and over `.github/workflows/`.
 - **Organisation ruleset or required workflow**, defined outside the audited repository.
 - **Pin the Action by SHA**, not by tag: a tag is movable and is not a root of trust. `disensor init` resolves the tag of the installed version to the commit it points at and writes the workflow already frozen; without network at init time the tag stays and `disensor pin` finishes the job. The command resolves annotated tags to the commit they wrap, never to the tag object, which is the classic trap of doing it by hand. This repository's documentation still uses the tag, because it documents which version corresponds; the frozen SHA is produced by whoever deploys. The `actions/checkout` step of that workflow is written pinned to a commit as well, since it runs in the same job before the gate; `disensor pin` does not move it and `init` does not rewrite a workflow that already exists, so keeping it current is the job of a Dependabot entry for `github-actions`. The SHA freezes what the Action installs too: its dependencies come from `requirements-action.txt`, a lock with the hash of every file, as wheels only and into a venv of its own, and disensor builds with the locked setuptools, so nothing is resolved at run time. The `python-version` input takes CPython 3.10 or later with a wheel for every locked dependency; today 3.13 free-threaded and 3.10 on Windows ARM have none. disensor is not left installed in the job's Python.

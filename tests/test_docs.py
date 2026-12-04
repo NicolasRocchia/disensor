@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from disensor import __version__
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -210,6 +212,7 @@ def test_every_action_this_repository_runs_is_pinned_to_a_commit():
     archivos = [
         ROOT / "action.yml",
         ROOT / ".github" / "workflows" / "ci.yml",
+        ROOT / ".github" / "workflows" / "disensor.yml",
         ROOT / ".github" / "workflows" / "release.yml",
     ]
     for archivo in archivos:
@@ -243,6 +246,7 @@ def test_the_workflow_init_writes_runs_no_action_by_tag():
     assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}  # v\d+\.\d+\.\d+", CHECKOUT)
     for ruta in (
         ROOT / ".github" / "workflows" / "ci.yml",
+        ROOT / ".github" / "workflows" / "disensor.yml",
         ROOT / "docs" / "ejemplo-workflow.yml",
         ROOT / "README.md",
         ROOT / "README.es.md",
@@ -250,6 +254,25 @@ def test_the_workflow_init_writes_runs_no_action_by_tag():
         texto = ruta.read_text(encoding="utf-8")
         assert f"uses: {CHECKOUT}\n" in texto, f"{ruta.name} no usa el checkout que escribe init"
         assert "actions/checkout@v" not in texto, f"{ruta.name} deja un checkout por tag"
+
+
+def test_every_documented_gate_runs_again_when_the_base_of_a_pr_changes():
+    """Sin `edited`, cambiar la base del PR no vuelve a correr el gate y el check
+    queda verde desde la base vieja. El auto-gate vive fuera de ci.yml para que
+    una edicion no repita la matriz ni deje tests salteados que cuenten como
+    aprobados en el ultimo check suite."""
+    from disensor.init import WORKFLOW, _gate_job_may_not_count, _reruns_on_base_change
+
+    workflows = ROOT / ".github" / "workflows"
+    for ruta in (workflows / "disensor.yml", ROOT / "docs" / "ejemplo-workflow.yml"):
+        texto = ruta.read_text(encoding="utf-8")
+        assert _reruns_on_base_change(texto), ruta.name
+        assert not _gate_job_may_not_count(texto), f"{ruta.name} condiciona el job del gate"
+    bloque = WORKFLOW[WORKFLOW.index("on:\n"):WORKFLOW.index("permissions:")]
+    bloque = "\n".join(l for l in bloque.splitlines() if not l.lstrip().startswith("#")) + "\n"
+    for ruta in (ROOT / "README.md", ROOT / "README.es.md"):
+        assert bloque in ruta.read_text(encoding="utf-8"), f"{ruta.name} no documenta el disparador de init"
+    assert "NicolasRocchia/disensor@" not in (workflows / "ci.yml").read_text(encoding="utf-8")
 
 
 def pasos_run(texto):
@@ -403,6 +426,38 @@ def test_the_release_builds_from_a_hashed_lock():
         )
 
 
+def run_scripts(texto: str) -> list[list[str]]:
+    scripts, actual = [], None
+    for linea in texto.splitlines():
+        m = re.match(r"^(\s*)(?:-\s+)?run:(.*)$", linea)
+        if m:
+            actual = (len(m.group(1)), [m.group(2)])
+            scripts.append(actual[1])
+            continue
+        if actual and (not linea.strip() or len(linea) - len(linea.lstrip()) > actual[0]):
+            actual[1].append(linea)
+        else:
+            actual = None
+    return scripts
+
+
+@pytest.mark.parametrize("paso", [
+    '      run: echo "${{ inputs.config }}"',
+    "      run: >\n        echo ${{ inputs.directory }}",
+    "      - run: |-\n          echo ${{ github.event.pull_request.title }}",
+])
+def test_the_scan_of_run_values_sees_every_form(paso):
+    assert any("${{" in linea for script in run_scripts(f"steps:\n{paso}\n") for linea in script)
+
+
+def test_no_run_of_the_action_pastes_an_expression_into_its_script():
+    scripts = run_scripts((ROOT / "action.yml").read_text(encoding="utf-8"))
+    assert len(scripts) >= 2, "action.yml no tiene los run que este test mira"
+    for script in scripts:
+        for linea in script:
+            assert "${{" not in linea, f"una expresion pegada en el script: {linea.strip()!r}"
+
+
 def test_the_action_installs_from_the_hashed_lock_into_its_own_venv():
     """La instalación de la Action no resuelve versiones al correr (#154).
 
@@ -510,7 +565,7 @@ def test_the_action_lock_is_hashed_universal_and_follows_pyproject():
 
 
 def test_the_self_gate_pin_is_a_commit_not_a_tag_object():
-    """El SHA pineado en ci.yml tiene que ser un commit pelado.
+    """El SHA pineado en el auto-gate tiene que ser un commit pelado.
 
     `git rev-parse v0.6.3` devuelve el OBJETO TAG cuando el tag es anotado, no
     el commit, y ese SHA es exactamente el que se pineo en una ronda: parecia
@@ -523,7 +578,7 @@ def test_the_self_gate_pin_is_a_commit_not_a_tag_object():
     """
     import pytest
 
-    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    ci = (ROOT / ".github" / "workflows" / "disensor.yml").read_text(encoding="utf-8")
     shas = re.findall(r"NicolasRocchia/disensor@([0-9a-f]{40})", ci)
     assert shas, "el auto-gate ya no esta pineado por SHA"
 
