@@ -331,7 +331,7 @@ def test_the_gate_comment_and_the_job_summary_show_it_as_written(tmp_path, monke
     head = git("rev-parse", "HEAD")
 
     comentarios = []
-    monkeypatch.setattr(gate, "post_comment", lambda body: comentarios.append(body) or "capturado")
+    monkeypatch.setattr(gate, "post_comment", lambda body, head: comentarios.append(body) or "capturado")
     resumen = tmp_path / "resumen.md"
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(resumen))
     assert gate.run_gate(".residue", "disensor.config.json", base, head, repo,

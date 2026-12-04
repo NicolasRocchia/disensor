@@ -37,9 +37,13 @@ the empty field and the generic marker, not the false declaration.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import re
 import traceback
+import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from dataclasses import dataclass, field
@@ -288,17 +292,117 @@ def load_config_at(rev: str, config_path: str, repo_dir: Path) -> tuple[dict, st
     return merge_config(raw), f"policy read from {config_path} at the tip of the target branch"
 
 
-def pr_range(base: str | None, head: str | None) -> tuple[str | None, str | None]:
+GITHUB_API = "https://api.github.com"
+_OID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+
+SIN_VEREDICTO = "Without the current base of the pull request there is no verdict"
+
+
+@dataclass(frozen=True)
+class PullRequest:
+    number: int
+    repo: str
+    base_ref: str
+    head_sha: str
+
+
+def _event() -> object:
+    event_path = os.environ.get("GITHUB_EVENT_PATH")
+    if not (event_path and Path(event_path).exists()):
+        return {}
+    with open(event_path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _api_json(path: str, what: str) -> object:
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        raise GateFailure(
+            f"the gate reads {what} from the GitHub API, and GITHUB_TOKEN is not set. Pass the "
+            "token, as the action does, or explicit --base and --head"
+        )
+    api = (os.environ.get("GITHUB_API_URL") or GITHUB_API).rstrip("/")
+    req = urllib.request.Request(f"{api}{path}", headers={
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "disensor-gate",
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as exc:
+        raise GateFailure(
+            f"the GitHub API answered HTTP {exc.code} to reading {what}. {SIN_VEREDICTO}"
+        ) from exc
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as exc:
+        raise GateFailure(f"the GitHub API could not be read for {what} ({exc}). {SIN_VEREDICTO}") from exc
+
+
+def current_pull_request(event: dict) -> PullRequest:
+    pr = event.get("pull_request") or {}
+    number = pr.get("number") if isinstance(pr, dict) else None
+    repository = event.get("repository") or {}
+    repo = os.environ.get("GITHUB_REPOSITORY") or (
+        repository.get("full_name") if isinstance(repository, dict) else None
+    )
+    if not isinstance(number, int) or isinstance(number, bool) or not isinstance(repo, str) or not repo:
+        raise GateFailure(
+            "the event names no pull request number or no repository, so the current base of "
+            "the pull request cannot be read"
+        )
+    que = f"pull request #{number} of {repo}"
+    data = _api_json(f"/repos/{repo}/pulls/{number}", que)
+    if not isinstance(data, dict):
+        data = {}
+    base = data.get("base")
+    head = data.get("head")
+    base_repo = base.get("repo") if isinstance(base, dict) else None
+    base_ref = base.get("ref") if isinstance(base, dict) else None
+    head_sha = head.get("sha") if isinstance(head, dict) else None
+    if not (
+        data.get("number") == number
+        and isinstance(base_repo, dict)
+        and isinstance(base_repo.get("full_name"), str)
+        and base_repo["full_name"].lower() == repo.lower()
+        and isinstance(base_ref, str) and base_ref
+        and isinstance(head_sha, str) and _OID.fullmatch(head_sha)
+    ):
+        raise GateFailure(
+            f"the GitHub API answered for {que} with something that is not that pull request. "
+            f"{SIN_VEREDICTO}"
+        )
+    return PullRequest(number=number, repo=repo, base_ref=base_ref, head_sha=head_sha)
+
+
+def branch_tip(repo: str, branch: str) -> str:
+    # La punta de la rama y no el `base.sha` del pull request: de ese no esta
+    # probado que siga cada push al destino, y la politica que manda es la de
+    # la punta sobre la que se va a mergear.
+    que = f"the branch {branch} of {repo}"
+    data = _api_json(f"/repos/{repo}/git/ref/heads/{urllib.parse.quote(branch, safe='/')}", que)
+    obj = data.get("object") if isinstance(data, dict) else None
+    sha = obj.get("sha") if isinstance(obj, dict) else None
+    if not (
+        isinstance(data, dict)
+        and data.get("ref") == f"refs/heads/{branch}"
+        and isinstance(obj, dict) and obj.get("type") == "commit"
+        and isinstance(sha, str) and _OID.fullmatch(sha)
+    ):
+        raise GateFailure(
+            f"the GitHub API answered for {que} with something that is not the tip of that "
+            f"branch. {SIN_VEREDICTO}"
+        )
+    return sha
+
+
+def pr_range(base: str | None, head: str | None) -> tuple[str | None, str | None, bool]:
     # Un rango explicito no vuelve soportada a la cola: un workflow que le pasa
     # al gate el base_sha y el head_sha del grupo pide justo lo que no se juzga.
     queued = os.environ.get("GITHUB_EVENT_NAME") == "merge_group"
     if base and head and not queued:
-        return base, head
-    event_path = os.environ.get("GITHUB_EVENT_PATH")
-    event = {}
-    if not queued and event_path and Path(event_path).exists():
-        with open(event_path, encoding="utf-8") as f:
-            event = json.load(f)
+        return base, head, False
+    event = {} if queued else _event()
     if queued or (isinstance(event, dict) and "merge_group" in event):
         raise GateFailure(
             "this is a merge_group event, and the merge queue is not supported. The range of a "
@@ -309,11 +413,14 @@ def pr_range(base: str | None, head: str | None) -> tuple[str | None, str | None
         )
     if isinstance(event, dict) and event:
         pr = event.get("pull_request") or {}
-        return (
-            base or (pr.get("base") or {}).get("sha"),
-            head or (pr.get("head") or {}).get("sha"),
-        )
-    return base, head
+        head = head or (pr.get("head") or {}).get("sha")
+        # La base no sale del payload: un re-run lo reusa entero, y tras un
+        # cambio de destino su base es la de otra rama, con otra politica.
+        if not base and pr:
+            actual = current_pull_request(event)
+            return branch_tip(actual.repo, actual.base_ref), head, True
+        return base, head, False
+    return base, head, False
 
 
 def classify_changes(
@@ -575,14 +682,22 @@ def resolve_context(directory, config_path, base, head, repo_dir: Path) -> GateC
     evidence_root = canonical_repo_path(directory, root, "--directory")
     cfg_path = canonical_repo_path(config_path, root, "--config")
 
-    base, head = pr_range(base, head)
+    base, head, base_from_api = pr_range(base, head)
     if not base or not head:
         raise GateFailure(
             "the PR range is missing. The gate runs on pull_request events, or with explicit "
             "--base and --head. Without a range there is nothing to decide, and a control that "
             "cannot decide does not pass."
         )
-    base_oid = gitctx.resolve_commit(base, repo_dir)
+    try:
+        base_oid = gitctx.resolve_commit(base, repo_dir)
+    except gitctx.GitError as exc:
+        if not base_from_api:
+            raise
+        raise GateFailure(
+            f"the current base of the pull request, {base}, is not in this checkout: the target "
+            "branch moved after it was fetched. Run the gate again"
+        ) from exc
     head_oid = gitctx.resolve_commit(head, repo_dir)
     try:
         mb = gitctx.merge_base(base_oid, head_oid, repo_dir)
@@ -783,17 +898,18 @@ def evaluate_coverage(
     return errors, notes, demanding
 
 
-def post_comment(body: str) -> str:
+def post_comment(body: str, judged_head: str) -> str:
     token = os.environ.get("GITHUB_TOKEN")
     repo = os.environ.get("GITHUB_REPOSITORY")
-    event_path = os.environ.get("GITHUB_EVENT_PATH")
-    pr = None
-    if event_path and Path(event_path).exists():
-        with open(event_path, encoding="utf-8") as f:
-            pr = (json.load(f).get("pull_request") or {}).get("number")
+    try:
+        event = _event()
+    except (OSError, ValueError) as exc:
+        return f"the event cannot be read ({exc}): comment not posted"
+    event = event if isinstance(event, dict) else {}
+    pr = (event.get("pull_request") or {}).get("number")
     if not (token and repo and pr):
         return "no token, repository or PR number: comment not posted"
-    api = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+    api = (os.environ.get("GITHUB_API_URL") or GITHUB_API).rstrip("/")
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -810,6 +926,20 @@ def post_comment(body: str) -> str:
              if MARKER in (c.get("body") or "") and (c.get("user") or {}).get("type") == "Bot"),
             None,
         )
+        # Hay un solo comentario del gate por PR: una corrida sobre un head
+        # viejo, un re-run por ejemplo, lo pisaria con el veredicto de otro
+        # arbol. Se mira justo antes de escribir, y aun asi no es atomico.
+        try:
+            actual = current_pull_request(event)
+        except GateFailure as exc:
+            return f"comment not posted: {exc}"
+        if actual.head_sha != judged_head.lower():
+            nota = (
+                f"This run judged {judged_head}, and the pull request is now at {actual.head_sha}: "
+                "the gate's comment is left to the run on the current head."
+            )
+            write_summary(nota)
+            return f"comment not touched. {nota}"
         data = json.dumps({"body": body}).encode("utf-8")
         if existing:
             req = urllib.request.Request(
@@ -1020,7 +1150,7 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
 
     write_summary(body)
     if post:
-        print(f"[gate] {post_comment(body)}")
+        print(f"[gate] {post_comment(body, head_oid)}")
 
     failed = bool(gate_errors or errors_by_file)
     print(body)
