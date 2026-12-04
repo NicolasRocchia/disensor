@@ -261,11 +261,14 @@ def render_artifact(a: dict) -> str:
         lines.append(f"Abbreviated path used. Justification: {justification}")
     lines.append("")
     residue = a["residue"]
+    items = residue.get("items") or []
+    # El esquema v0.4 admite una ausencia sin texto y con items: se muestra lo
+    # que dice, contradiccion incluida, para que el arbitro la vea.
     if residue.get("declared_absence"):
-        lines.append(f"**No residue.** Express declaration: {md_literal(residue['declaration'])}")
-    else:
+        lines.append(f"**No residue.** Express declaration: {md_literal(residue.get('declaration'))}")
+    if items or not residue.get("declared_absence"):
         lines.append("**Declared residue** (what the round leaves for a person to look at):")
-        for item in residue["items"]:
+        for item in items:
             lines.append(_item_line(item, a["profile"]))
     return "\n".join(lines)
 

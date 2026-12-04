@@ -816,3 +816,13 @@ def test_a_link_to_a_declaration_clears_the_filter_that_hides_it(tmp_path):
     assert page.count("mostrarDecl(") == 3
     for control in ('id="q"', 'id="f-atencion"', 'id="lista"'):
         assert control in page
+
+
+def test_an_absence_with_items_lists_them_in_its_card(tmp_path):
+    a = example("example_2_diff_gate.json")
+    a["residue"]["declared_absence"] = True
+    write(tmp_path / ".residue", f"{a['event']['event_id']}.json", a)
+    page = html_of(tmp_path / ".residue")
+    tarjeta = page.split('<p class="ausencia">', 1)[1].split("</details>", 1)[0]
+    for item in a["residue"]["items"]:
+        assert E(item["description"]) in tarjeta

@@ -342,3 +342,14 @@ def test_the_gate_comment_and_the_job_summary_show_it_as_written(tmp_path, monke
         assert esperado in cuerpo
         assert "confinement of reviewer r&lt;!--1 without post-run verification" in cuerpo
         assert cuerpo.count("<!--") == 1, "solo el marcador del propio gate"
+
+
+def test_an_absence_without_text_and_with_items_shows_the_items():
+    a = json.loads(EXAMPLE.read_text(encoding="utf-8"))
+    a["residue"]["declared_absence"] = True
+    assert "declaration" not in a["residue"]
+    assert validate_artifact(a) == [], "el esquema v0.4 la admite: el render no puede caerse"
+    body = render_comment([a], {}, [])
+    assert "**No residue.**" in body
+    for item in a["residue"]["items"]:
+        assert md_literal(item["description"]) in body

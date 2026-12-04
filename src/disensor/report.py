@@ -1117,7 +1117,9 @@ def _declaration_block(d: dict, model: Model) -> str:
     ficha_html = "".join(f"<div><dt>{E(k)}</dt><dd>{v}</dd></div>" for k, v in ficha)
 
     if d["absence"]:
-        residue = f'<p class="ausencia">{E(d["declaration"] or "")}</p>'
+        residue = f'<p class="ausencia">{E(d["declaration"] or "")}</p>' + "".join(
+            _item_row(it, model) for it in d["items"]
+        )
     else:
         residue = "".join(_item_row(it, model) for it in d["items"]) or '<div class="vacio">Sin ítems.</div>'
     alive_html = ""
