@@ -39,7 +39,7 @@ disensor report --open
 
 Los dos commits son parte del camino: la ronda revisa commits y pide árbol limpio, y el gate lee la declaración desde un commit, no desde el árbol de trabajo. El último comando abre el informe de residuo en el navegador, con lo que la ronda dejó abierto primero y la cobertura en gris. La ronda a mano, los hashes y el resto de los comandos están en [Referencia de comandos](#referencia-de-comandos). Este repositorio lleva sus propias declaraciones, así que `disensor report --open` sobre un clon muestra un informe real, y [disensor.dev/demo](https://disensor.dev/demo/) recorre una ronda terminada sin instalar nada.
 
-Tres cosas de acá se pueden comprobar en vez de creer. Este repositorio pasa por su propio gate: sus pull requests llevan sus declaraciones en [`.residue/`](https://github.com/NicolasRocchia/disensor/tree/main/.residue), y el [CI](https://github.com/NicolasRocchia/disensor/blob/main/.github/workflows/ci.yml) corre esta Action sobre ellos. Un lector externo clonó el tag v0.9.4 y corrió las dos implementaciones en frío, 89 vectores y 28 casos de ordinalidad con cero divergencias ([mensaje del 31 de agosto de 2026 en la lista public-agent-conformance del W3C](https://lists.w3.org/Archives/Public/public-agent-conformance/2026Aug/0006.html)); es la corrida de un lector, no un aval del grupo. Y el método está publicado con DOI, [10.5281/zenodo.21633495](https://doi.org/10.5281/zenodo.21633495).
+Tres cosas de acá se pueden comprobar en vez de creer. Este repositorio pasa por su propio gate: sus pull requests llevan sus declaraciones en [`.residue/`](https://github.com/NicolasRocchia/disensor/tree/main/.residue), y el [CI](https://github.com/NicolasRocchia/disensor/blob/main/.github/workflows/disensor.yml) corre esta Action sobre ellos. Un lector externo clonó el tag v0.9.4 y corrió las dos implementaciones en frío, 89 vectores y 28 casos de ordinalidad con cero divergencias ([mensaje del 31 de agosto de 2026 en la lista public-agent-conformance del W3C](https://lists.w3.org/Archives/Public/public-agent-conformance/2026Aug/0006.html)); es la corrida de un lector, no un aval del grupo. Y el método está publicado con DOI, [10.5281/zenodo.21633495](https://doi.org/10.5281/zenodo.21633495).
 
 ## El método
 
@@ -224,7 +224,12 @@ Los subcomandos y flags de la v0.1 en español (`nuevo`, `validar`, `--compuerta
 Y el workflow (ver `docs/ejemplo-workflow.yml`):
 
 ```yaml
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+concurrency:
+  group: disensor-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 permissions:
   contents: read
   pull-requests: write
@@ -238,7 +243,7 @@ jobs:
       - uses: NicolasRocchia/disensor@v0.16.0
 ```
 
-El gate valida las declaraciones que **el PR agrega**, aplica la política y publica el resultado como comentario (se actualiza en el lugar en cada push). Todo lo que decide sale de objetos de git en el rango `merge-base..head`, nunca del working tree: en un evento `pull_request` el checkout deja el merge commit sintético mientras `head.sha` apunta al head real, así que leer del disco clasificaría un árbol y validaría otro.
+El gate valida las declaraciones que **el PR agrega**, aplica la política y publica el resultado como comentario (se actualiza en el lugar en cada push). Todo lo que decide sale de objetos de git en el rango `merge-base..head`, nunca del working tree: en un evento `pull_request` el checkout deja el merge commit sintético mientras `head.sha` apunta al head real, así que leer del disco clasificaría un árbol y validaría otro. Los cuatro `types` están a propósito: con `edited`, cambiar la base del PR vuelve a correr el gate, y sin él el check queda verde desde la base vieja. No lo filtres con `if:`: para un required check, un job salteado cuenta como aprobado.
 
 ## La ronda orquestada
 
@@ -450,7 +455,7 @@ Gana la primera entrada que matchea. `accepts: []` es una exención explícita, 
 
 Esto es requisito, no sugerencia. El gate corre dentro del workflow que audita, así que hay una frontera que ningún código suyo puede cruzar y que resuelve la plataforma:
 
-- **Required check estricto** sobre `pull_request`, para que el check tenga que corresponder al último head. La merge queue no está soportada: ante un evento `merge_group` el gate sale 6 y lo dice, porque el rango de un grupo puede juntar varios pull requests y G5 a G7 se juzgarían sobre commits que ningún gate de PR vio juntos. Una cola que exige este check no avanza.
+- **Required check estricto** sobre `pull_request`, para que el check tenga que corresponder al último head. También tiene que volver a correr cuando cambia la base del PR, que es el tipo `edited` del evento, y su job no lleva `if:`, `needs:` ni `continue-on-error:`: un job salteado por una condición, o porque falló otro del que depende, cuenta como aprobado, y `continue-on-error` deja en verde un gate que falló. Un evento `edited` hecho con el `GITHUB_TOKEN` de un workflow no arranca ningún workflow, así que una automatización que cambie la base de los pull requests tiene que hacerlo con otra identidad, por ejemplo una GitHub App, o el gate no vuelve a correr. La merge queue no está soportada: ante un evento `merge_group` el gate sale 6 y lo dice, porque el rango de un grupo puede juntar varios pull requests y G5 a G7 se juzgarían sobre commits que ningún gate de PR vio juntos. Una cola que exige este check no avanza.
 - **CODEOWNERS** sobre la ruta efectiva de configuración (puede no llamarse `disensor.config.json` si se usa `--config`) y sobre `.github/workflows/`.
 - **Ruleset o required workflow de organización**, definido fuera del repositorio auditado.
 - **Pin de la Action por SHA**, no por tag: un tag es movible y no es raíz de confianza. `disensor init` resuelve el tag de la versión instalada al commit al que apunta y escribe el workflow ya congelado; sin red al momento del init el tag queda y `disensor pin` termina el trabajo. El comando resuelve los tags anotados al commit que envuelven, nunca al objeto tag, que es la trampa clásica de hacerlo a mano. La documentación de este repo sigue usando el tag, porque documenta qué versión corresponde; el SHA congelado lo produce quien despliega. El paso `actions/checkout` de ese workflow también se escribe fijado a un commit, porque corre en el mismo job antes que el gate; `disensor pin` no lo mueve e `init` no reescribe un workflow que ya existe, así que mantenerlo al día es trabajo de una entrada de Dependabot para `github-actions`. El SHA congela también lo que instala la Action: sus dependencias salen de `requirements-action.txt`, un lock con el hash de cada archivo, solo como wheels y en un venv propio, y disensor se construye con el setuptools del lock, así que nada se resuelve al correr. El input `python-version` acepta CPython 3.10 o posterior con wheel para cada dependencia del lock; hoy no lo tienen 3.13 free-threaded ni 3.10 en Windows ARM. disensor no queda instalado en el Python del job.

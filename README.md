@@ -61,7 +61,7 @@ round without installing anything.
 
 Three things here can be checked instead of believed. This repository goes
 through its own gate: its pull requests carry their declarations under
-[`.residue/`](https://github.com/NicolasRocchia/disensor/tree/main/.residue), and [CI](https://github.com/NicolasRocchia/disensor/blob/main/.github/workflows/ci.yml) runs this Action on them. An external
+[`.residue/`](https://github.com/NicolasRocchia/disensor/tree/main/.residue), and [CI](https://github.com/NicolasRocchia/disensor/blob/main/.github/workflows/disensor.yml) runs this Action on them. An external
 reader cloned the v0.9.4 tag and ran both implementations cold, 89 vectors and
 28 ordinality cases with zero divergences
 ([message of 31 August 2026 on the W3C public-agent-conformance list](https://lists.w3.org/Archives/Public/public-agent-conformance/2026Aug/0006.html));
@@ -298,7 +298,12 @@ Resulting config:
 And the workflow (see `docs/ejemplo-workflow.yml`):
 
 ```yaml
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+concurrency:
+  group: disensor-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 permissions:
   contents: read
   pull-requests: write
@@ -317,7 +322,10 @@ posts the result as a comment (updated in place on every push). Everything it
 decides comes from git objects in the `merge-base..head` range, never from the
 working tree: on a `pull_request` event the checkout leaves the synthetic merge
 commit while `head.sha` points at the real head, so reading from disk would
-classify one tree and validate another.
+classify one tree and validate another. The four `types` are there on purpose:
+with `edited`, changing the base of the PR runs the gate again, and without it
+the check stays green from the old base. Do not filter it with `if:`: a skipped
+job counts as passed for a required check.
 
 ## The orchestrated round
 
@@ -630,7 +638,7 @@ This is a requirement, not a suggestion. The gate runs inside the workflow it
 audits, so there is a boundary no code of its own can cross and the platform has
 to resolve:
 
-- **Strict required check** on `pull_request`, so that the check has to correspond to the latest head. The merge queue is not supported: on a `merge_group` event the gate exits 6 and says so, because the range of a merge group can gather several pull requests and G5 to G7 would be judged over commits no pull request gate saw together. A queue that requires this check does not advance.
+- **Strict required check** on `pull_request`, so that the check has to correspond to the latest head. It also has to run again when the base of the PR changes, which is the `edited` type of the event, and its job carries no `if:`, `needs:` or `continue-on-error:`: a job skipped by a condition, or because a job it needs failed, counts as passed, and `continue-on-error` turns a failing gate green. An `edited` event made with a workflow's `GITHUB_TOKEN` starts no workflow, so automation that retargets pull requests has to do it with another identity, such as a GitHub App, or the gate does not run again. The merge queue is not supported: on a `merge_group` event the gate exits 6 and says so, because the range of a merge group can gather several pull requests and G5 to G7 would be judged over commits no pull request gate saw together. A queue that requires this check does not advance.
 - **CODEOWNERS** over the effective configuration path (it may not be called `disensor.config.json` if `--config` is used) and over `.github/workflows/`.
 - **Organisation ruleset or required workflow**, defined outside the audited repository.
 - **Pin the Action by SHA**, not by tag: a tag is movable and is not a root of trust. `disensor init` resolves the tag of the installed version to the commit it points at and writes the workflow already frozen; without network at init time the tag stays and `disensor pin` finishes the job. The command resolves annotated tags to the commit they wrap, never to the tag object, which is the classic trap of doing it by hand. This repository's documentation still uses the tag, because it documents which version corresponds; the frozen SHA is produced by whoever deploys. The `actions/checkout` step of that workflow is written pinned to a commit as well, since it runs in the same job before the gate; `disensor pin` does not move it and `init` does not rewrite a workflow that already exists, so keeping it current is the job of a Dependabot entry for `github-actions`. The SHA freezes what the Action installs too: its dependencies come from `requirements-action.txt`, a lock with the hash of every file, as wheels only and into a venv of its own, and disensor builds with the locked setuptools, so nothing is resolved at run time. The `python-version` input takes CPython 3.10 or later with a wheel for every locked dependency; today 3.13 free-threaded and 3.10 on Windows ARM have none. disensor is not left installed in the job's Python.

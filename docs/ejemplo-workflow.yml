@@ -14,6 +14,13 @@
 name: disensor
 on:
   pull_request:
+    # `edited` vuelve a correr el gate cuando cambia la base del PR; sin el, el
+    # check queda verde desde la base vieja. No filtrarlo con `if:`: un job
+    # salteado cuenta como aprobado para un required check.
+    types: [opened, synchronize, reopened, edited]
+concurrency:
+  group: disensor-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   gate:
     runs-on: ubuntu-latest
