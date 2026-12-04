@@ -505,11 +505,13 @@ def run_reviewer(entry: dict, package: str, report: Path, timeout: int) -> dict:
         }
 
     # El cwd lo fija el runner, nunca la entrada: un directorio fuera del
-    # repositorio. Bajo una politica de aislamiento (#108) lo fija la
-    # politica, junto con el entorno y lo que agrega al argv; si la politica
-    # no se puede aplicar, el intento termina aca con su motivo y la cadena
-    # sigue con el proximo revisor. No se corre degradado.
-    lanzamiento = codex_home.Launch(argv=argv, env=None, cwd=Path(tempfile.gettempdir()))
+    # repositorio, nuevo y privado en cada intento. El temporal comun lo puede
+    # compartir otro usuario, que deja ahi lo que el revisor lee desde su cwd;
+    # lo que lea de los directorios de arriba no lo cambia esto. Bajo una
+    # politica de aislamiento (#108) lo fija la politica, junto con el entorno
+    # y lo que agrega al argv; si la politica no se puede aplicar, el intento
+    # termina aca con su motivo y la cadena sigue con el proximo revisor. No
+    # se corre degradado.
     politica = entry.get("isolation")
     if politica == codex_home.POLICY:
         try:
@@ -525,6 +527,12 @@ def run_reviewer(entry: dict, package: str, report: Path, timeout: int) -> dict:
                 "know how to apply. Register the reviewer again"
             ),
         }
+    else:
+        privado = Path(tempfile.mkdtemp(prefix="disensor-reviewer-"))
+        lanzamiento = codex_home.Launch(
+            argv=argv, env=None, cwd=privado,
+            cleanup=lambda: shutil.rmtree(privado, ignore_errors=True),
+        )
     try:
         intento = (
             argv_refusal(entry, lanzamiento.argv, lanzamiento.env)

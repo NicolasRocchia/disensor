@@ -1826,6 +1826,31 @@ def test_the_inline_diff_does_not_depend_on_the_users_git(repo: Path, monkeypatc
     assert gitctx.diff_bytes(base, head, repo).decode("utf-8") == limpio
 
 
+ESCRIBE_SU_CWD = """import os
+import sys
+from pathlib import Path
+Path(sys.argv[1]).write_text(os.getcwd(), encoding="utf-8")
+"""
+
+
+def test_each_attempt_runs_from_a_private_directory_that_is_gone_after(tmp_path, monkeypatch):
+    import tempfile
+
+    temporal = tmp_path / "temporal"
+    temporal.mkdir()
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(temporal))
+    revisor = entrada("falso", "openai", revisor_falso(tmp_path, "falso", ESCRIBE_SU_CWD))
+    cwds = []
+    for n in range(2):
+        informe = tmp_path / f"informe-{n}.md"
+        assert run_reviewer(revisor, "paquete", informe, 30)["outcome"] == "ok"
+        cwds.append(Path(informe.read_text(encoding="utf-8")).resolve())
+    assert cwds[0] != cwds[1]
+    for cwd in cwds:
+        assert cwd.parent == temporal.resolve() and cwd.name.startswith("disensor-reviewer-")
+        assert not cwd.exists()
+
+
 def test_a_package_with_a_nul_never_travels_as_an_argument(tmp_path):
     informe = tmp_path / "informe.md"
     con_nul = entrada("falso", "openai", revisor_falso(tmp_path, "falso", ESCRIBE_Y_SALE_BIEN) + ["{pack}"])
