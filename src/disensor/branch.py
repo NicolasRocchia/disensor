@@ -68,7 +68,8 @@ def branch_coverage(ref: str, evidence_root: str, config_path: str, repo: Path,
     """The coverage of `ref`'s first-parent history, or why it could not be computed."""
     out = Coverage(ref=label or ref)
     try:
-        _compute(out, ref, evidence_root, config_path, Path(repo), limit)
+        with gitctx.reading_session(Path(repo)):
+            _compute(out, ref, evidence_root, config_path, Path(repo), limit)
     except (gitctx.GitError, gate.GateFailure, OSError, ValueError) as exc:
         out.error = str(exc)
     return out
@@ -240,19 +241,11 @@ def _historical_ids(rev: str, evidence_root: str, repo: Path, blobs: dict[str, s
     at every merge base, and reading them once is enough. Files that cannot
     be read are returned apart, because the gate treats them as an error.
     """
-    r = gitctx.run_git(["--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", rev, "--", evidence_root], repo)
-    if r.returncode != 0:
-        raise gitctx.GitError(f"git ls-tree {rev[:7]} -- {evidence_root}: {r.stderr.strip() or 'failed'}")
     ids: set[str] = set()
     unreadable: list[str] = []
-    for entry in r.stdout.split("\0"):
-        if not entry:
+    for blob, name in gitctx.tree_files(rev, evidence_root, repo):
+        if not name.endswith(".json"):
             continue
-        meta, _, name = entry.partition("\t")
-        parts = meta.split()
-        if len(parts) < 3 or not name.endswith(".json"):
-            continue
-        blob = parts[2]
         ids.add(gate.event_key(PurePosixPath(name).stem))
         if blob not in blobs:
             try:

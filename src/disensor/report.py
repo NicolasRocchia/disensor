@@ -2060,12 +2060,13 @@ def after_gate(root: Path, evidence_root: str, head: str, repo_dir: Path, out: s
                 return (f"[gate] report: {DEFAULT_OUT} is not ignored by git, so it was not written (it "
                         "would dirty the tree; `disensor init --upgrade` adds it to .gitignore, or run "
                         "`disensor report` yourself)")
-        declarations, unreadable = read_tree(head, evidence_root, repo_dir)
-        coverage = None
-        if base:
-            from .branch import branch_coverage  # gate imports this module: resolved here, not at import
-            coverage = branch_coverage(base, evidence_root, config_path or DEFAULT_CONFIG, repo_dir,
-                                       label="la base del PR")
+        with gitctx.reading_session(repo_dir):
+            declarations, unreadable = read_tree(head, evidence_root, repo_dir)
+            coverage = None
+            if base:
+                from .branch import branch_coverage  # gate imports this module: resolved here, not at import
+                coverage = branch_coverage(base, evidence_root, config_path or DEFAULT_CONFIG, repo_dir,
+                                           label="la base del PR")
         write_html(destination, build_html(declarations, unreadable,
                                            Source(directory=evidence_root, commit=head[:7]), coverage))
         return summary_line(declarations, unreadable, destination, prefix="[gate] report: ")
