@@ -1,0 +1,79 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "da169288-616d-4164-9597-b2ef80004d7e",
+    "created_at": "2026-12-08T03:01:38-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "7ea1e33d9797bf540520226568c4eb62061ce330",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "49b6df12629053db50422738c53db49c9a2b4a66"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-opus-5-5"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "La suite completa corrió solo en Windows, una vez el generador sobre este head y otra el revisor durante la ronda: 1084 pasados y 11 salteados, los mismos que en el evento ac21ea3d (ocho pruebas que el repositorio saltea en Windows o sin las variables de los smoke tests, y tres index.json de los vectores, que no son pruebas). El cambio corrige dos textos con el rango de reglas y suma los dos a la prueba de cifras documentadas de tests/test_docs.py, que corrió y pasó; ninguna de las salteadas lo ejercita. Linux y macOS los cubre el CI de este PR, que no corrió antes de la ronda."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 333
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:b31e4712976d21be0a7dc47c1d6942a65815442ddc93d5dba908d242b6e7d8d6",
+      "report_hash": "sha256:ac8ad367cee7eff45a38c02a5cd1501cf26e9d4aff298d84a70d6feeda54201d",
+      "reviewer_seconds": 300,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
