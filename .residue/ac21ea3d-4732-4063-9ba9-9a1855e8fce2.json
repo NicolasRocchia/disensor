@@ -1,0 +1,79 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "ac21ea3d-4732-4063-9ba9-9a1855e8fce2",
+    "created_at": "2026-12-08T02:10:55-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "336586fcb09d54035d0e2e6cfc99c72737f43d20",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "ec7cfcbed2160cac92f59a6fd9148ef0ea94b884"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-opus-5-5"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "La suite completa corrió solo en Windows, una vez el generador sobre este head y otra el revisor durante la ronda: 1073 pasados y 11 salteados. Ocho son pruebas que el propio repositorio saltea acá (la receta de claude y el bit de ejecutable, que en Windows no aplican, un nombre con < y > que NTFS no admite, y cinco smoke tests contra el revisor real que piden DISENSOR_SMOKE o una variable que autoriza tocar el home real), y tres son los index.json de los vectores, que no son pruebas. Ninguna de las salteadas ejercita el aviso nuevo, y sus pruebas (tests/test_cost.py y los cinco casos del gate en tests/test_gate.py) corrieron todas. Linux y macOS los cubre el CI de este PR, que no corrió antes de la ronda. El aviso tampoco se vio todavía en un comentario real de PR: la prueba del gate lee el cuerpo impreso, que es el mismo que se publica."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 462
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:9603d70c6a2495a43ddc3b6bd3aa17fdf1b7cbbc85437f26389d3a0ada091436",
+      "report_hash": "sha256:30fb71de73e44b9d292ff1e411a0b77708ecfdde6c5f0b373b5ec81180b6c1a7",
+      "reviewer_seconds": 391,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
