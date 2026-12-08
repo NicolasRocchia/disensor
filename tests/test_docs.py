@@ -713,6 +713,9 @@ CLAIMS = [
     ("src/disensor/cli.py",
      r"against the schema and rules R0 to R(\d+)\.",
      ("last_rule",)),
+    ("src/disensor/gate.py",
+     r"Per artifact \(on top of R0 to R(\d+) of rules\.py\)",
+     ("last_rule",)),
 ]
 
 
