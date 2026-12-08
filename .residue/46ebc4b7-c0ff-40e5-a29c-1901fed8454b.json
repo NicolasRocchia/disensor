@@ -1,0 +1,85 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "46ebc4b7-c0ff-40e5-a29c-1901fed8454b",
+    "created_at": "2026-12-08T02:42:18-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "fff319edfd197c7e483cf0226d1059da92d2956c",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "ca3cd5d4d953411ca98e965fa98dc019c04c7a2c"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-fable-5-2"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "third_party_no_test_environment",
+        "requires_human_attention": false,
+        "description": "El handler no corrió contra un Worker de Cloudflare ni contra un D1 real, ni del lado del generador ni del revisor: los casos nuevos usan el D1 de mentira de la suite, que responde por coincidencia exacta del id. Lo que el arreglo protege, que dos grafías del mismo UUID no terminen en dos filas de una clave primaria que SQLite compara distinguiendo mayúsculas, queda probado solo como rechazo en la entrada y no contra la base. El plano no está desplegado y estrenar el handler contra D1 real sigue abierto en el issue 71."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "El typecheck del plano de evidencia corrió solo del lado del generador, con Node 22.23.2 en Windows, y pasó. El revisor lo intentó con el Node por defecto de la máquina, que no ejecuta el binario de TypeScript 7 (ERR_UNKNOWN_FILE_EXTENSION), y no obtuvo resultado; sus corridas de los tests de ingesta y de la conformidad pasaron con ese mismo runtime, que no es el del CI. En Linux con Node 22 lo corre recién el CI de este PR. La paridad con is_canonical_uuid de Python se cruzó con un script fuera del repositorio, sobre 2440 casos y sin diferencias: no queda como test, así que un cambio futuro de un lado solo no lo detecta nada. La verificación de confinamiento es git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    }
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:7b9dd9cccc74eb6cbc74e7dd231825bfee635bc7292ae15e72e29ee18194933f",
+      "report_hash": "sha256:83eb06829465119fa4ef4f0e3ce5e952b3671dfa2a1b9e2c5a101f221c67802a",
+      "reviewer_seconds": 340,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
