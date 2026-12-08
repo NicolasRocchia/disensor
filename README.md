@@ -469,7 +469,9 @@ prose for a person; an integration reads the exit code.
 **What it costs, as measured.** Every declaration the runner prefills carries
 the reviewer's wall time (`reviewer_seconds`); the whole cycle
 (`extra_time_sec`) is timed by hand, and `token_cost` only when a CLI reports
-it. In this repository's corpus up to 2026-10-12, 12 declarations carry the
+it. The cycle includes the round, so `disensor validate` and the gate warn
+when `extra_time_sec` is less than `reviewer_seconds`. In this repository's
+corpus up to 2026-10-12, 12 declarations carry the
 reviewer's time: between 56 and 377 seconds, median 196, all of them with the
 same reviewer (Codex, `gpt-5.6-sol`) on this repository's own pull requests.
 6 carry the cycle: between 104 and 2272 seconds, median 662.5. None carries

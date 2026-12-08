@@ -21,8 +21,9 @@ import pytest
 
 from disensor import gate as gate_module
 from disensor.cli import build_parser
+from disensor.cost import reviewer_floor_warning
 from disensor.gate import SCOPE_LINES_MAX, UNDECIDABLE, event_key, run_gate, scope_lines
-from disensor.render import MARKER
+from disensor.render import MARKER, md_literal
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "spec" / "examples"
 PLAN = json.loads((EXAMPLES / "example_1_plan_gate.json").read_text(encoding="utf-8"))
@@ -1138,6 +1139,32 @@ def test_a_declaration_with_the_reviewer_classes_of_v04_passes_the_gate(repo, ca
     assert repo.run(repo.git("rev-parse", "HEAD~2"), head) == 0
     printed = out(capsys)
     assert "(reviewer r1)" in printed, printed
+
+
+@pytest.mark.parametrize("cycle, reviewer, warns", [
+    pytest.param(118, 322, True, id="below"),
+    pytest.param(322, 322, False, id="equal"),
+    pytest.param(440, 322, False, id="above"),
+    pytest.param(None, 322, False, id="no-cycle"),
+    pytest.param(118, None, False, id="no-reviewer"),
+])
+def test_the_gate_warns_when_the_cycle_is_below_the_reviewer_time(repo, capsys, cycle, reviewer, warns):
+    repo.write("src/app.py", "code")
+    code_commit = repo.commit("feat")
+    path = repo.artifact("diff", head=code_commit, base=repo.git("rev-parse", "HEAD~1"))
+    a = json.loads((repo.path / path).read_text(encoding="utf-8"))
+    if cycle is not None:
+        a["metrics"]["extra_time_sec"] = cycle
+    if reviewer is not None:
+        a["extensions"] = {"dev.disensor.round": {"reviewer_seconds": reviewer}}
+    repo.write(path, json.dumps(a, ensure_ascii=False))
+    head = repo.commit("docs(residue)")
+    assert repo.run(repo.git("rev-parse", "HEAD~2"), head, report=False) == 0
+    printed = out(capsys)
+    assert ("the reviewer alone took" in printed) is warns, printed
+    if warns:
+        warnings = printed.split("\nWarnings:\n", 1)[1]
+        assert f"- {md_literal(f'{path}: {reviewer_floor_warning(a)}')}" in warnings
 
 
 # --- the document is the last thing of an event ---------------------------------

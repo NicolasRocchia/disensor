@@ -373,7 +373,9 @@ una persona; una integración lee el código de salida.
 **Lo que cuesta, medido.** Cada declaración que el runner prellena lleva el
 tiempo de pared del revisor (`reviewer_seconds`); el ciclo entero
 (`extra_time_sec`) se cronometra a mano, y `token_cost` solo cuando un CLI lo
-informa. En el corpus de este repositorio hasta el 2026-10-12, 12 declaraciones
+informa. Como el ciclo incluye la ronda, `disensor validate` y el gate avisan
+cuando `extra_time_sec` es menor que `reviewer_seconds`. En el corpus de este
+repositorio hasta el 2026-10-12, 12 declaraciones
 llevan el tiempo del revisor: entre 56 y 377 segundos, mediana 196, todas con
 el mismo revisor (Codex, `gpt-5.6-sol`) sobre pull requests de este mismo
 repositorio. 6 llevan el ciclo: entre 104 y 2272 segundos, mediana 662,5. Ninguna

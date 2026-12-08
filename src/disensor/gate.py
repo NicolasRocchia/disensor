@@ -50,6 +50,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from . import gitctx
+from .cost import reviewer_floor_warning
 from .render import MARKER, md_code, md_literal, render_comment
 from .report import after_gate
 from .rules import CURRENT, load_schema, validate_artifact
@@ -623,6 +624,9 @@ def judge_artifact(artifact: Artifact, path: str, config: dict, historical: set[
             warnings.append(
                 f"{path}: confinement of reviewer {r['reviewer_id']} without post-run verification"
             )
+    floor = reviewer_floor_warning(artifact.data)
+    if floor:
+        warnings.append(f"{path}: {floor}")
 
     check_range_membership(artifact, merge_base, head, repo_dir)
     if artifact.range_reason:

@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import __version__
 from .brief import GATES, main_prompt
+from .cost import reviewer_floor_warning
 from .gate import main_gate
 from .guide import main_guide, main_hash
 from .init import main_init
@@ -63,6 +64,9 @@ def main_validate(args) -> int:
         print(f"{path}: {'VALID' if not errors else 'INVALID'}")
         for msg in errors:
             print(f"  {msg}")
+        floor = reviewer_floor_warning(artifact)
+        if floor:
+            print(f"  warning: {floor}")
         failed = failed or bool(errors)
         invalid_artifact = invalid_artifact or bool(errors)
     if invalid_artifact:
