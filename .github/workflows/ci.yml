@@ -33,7 +33,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -e ".[test]"
-      - run: pytest -q
+      - run: pytest -q -n auto
   conformidad-ts:
     runs-on: ubuntu-latest
     defaults:
