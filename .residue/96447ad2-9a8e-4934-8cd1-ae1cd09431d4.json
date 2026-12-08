@@ -1,0 +1,79 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "96447ad2-9a8e-4934-8cd1-ae1cd09431d4",
+    "created_at": "2026-12-08T02:14:56-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "8b19cd0a4abd14b6368141e5269a720fc90f8fa2",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "ec7cfcbed2160cac92f59a6fd9148ef0ea94b884"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-fable-5-2"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "El workflow modificado no corrió en GitHub antes de la ronda: ni la matriz de Ubuntu, macOS y Windows, ni Python 3.10 y 3.12, ni conformidad-ts. La suite con `pytest -q -n auto` corrió solo en Windows 11 con Python 3.14.2: el generador cuatro veces (1055 pasados y 11 salteados en todas, entre 76 y 84 segundos, contra 282 en serie sobre ec7cfcb) y el revisor una (1055 pasados, 11 salteados, 63 segundos), los dos en una máquina de 16 núcleos. El ahorro en los runners de GitHub, que tienen menos núcleos, no está medido: lo dirá el run del propio PR. Que ningún test comparta estado entre procesos de xdist está observado en esas cinco corridas de Windows, no demostrado para Linux ni macOS. El revisor dejó como hipótesis sin verificar que, con push filtrado a main, una rama pusheada sin PR abierto ya no recibe CI; es el efecto buscado del cambio y no hay contrato en el repositorio que pida CI antes del PR, pero es una decisión del dueño. La verificación de confinamiento es git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 191
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:82cd425257b12834b504893843714f909ec1b5cdf3782b06a0addee7f264028b",
+      "report_hash": "sha256:de9d286472229b2ac54903a65c8e27930337e7aefd61d7a4c32e702a9b3a7bf9",
+      "reviewer_seconds": 157,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
