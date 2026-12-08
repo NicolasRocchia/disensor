@@ -553,3 +553,128 @@ def test_a_hand_edited_consent_cannot_park_text_in_the_extension(repo: Path, inf
     assert a["extensions"]["dev.disensor.round"]["consent"] == {"recorded": False}
     sin_forma = from_round(_con_consentimiento(repo, informe, "texto"), "diff", "B", "full", repo)
     assert "consent" not in sin_forma["extensions"]["dev.disensor.round"]
+
+
+def commit(repo: Path, nombre: str) -> str:
+    (repo / nombre).write_text("x = 1\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", nombre)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def new_con(repo: Path, tmp_path: Path, resultados: list[dict], monkeypatch, *extra: str) -> int:
+    monkeypatch.chdir(repo)
+    argv = ["new", "--gate", resultados[-1].get("gate", "diff"), *extra]
+    for n, resultado in enumerate(resultados):
+        archivo = tmp_path / f"resultado-{n}.json"
+        archivo.write_text(json.dumps(resultado), encoding="utf-8")
+        argv += ["--round", str(archivo)]
+    args = build_parser().parse_args(argv)
+    return args.func(args)
+
+
+def dos_rondas(repo: Path, informe: Path) -> list[dict]:
+    primera = resultado_de(repo, informe, hashes={"pack_hash": "sha256:" + "1" * 64}, observed={
+        "attempts": [{"id": "codex", "outcome": "ok", "seconds": 100, "independence": "cross_family"}],
+        "report_path": str(informe.with_name("ya-no-esta.md")),
+        "report_hash": "sha256:" + "c" * 64,
+    })
+    commit(repo, "b.py")
+    segunda = resultado_de(repo, informe, observed={"attempts": [
+        {"id": "gemini", "outcome": "failed", "seconds": 9, "independence": "cross_family"},
+        {"id": "codex", "outcome": "ok", "seconds": 50, "independence": "cross_family"},
+    ]})
+    return [primera, segunda]
+
+
+def declarada(repo: Path) -> dict:
+    [archivo] = (repo / ".residue").iterdir()
+    return json.loads(archivo.read_text(encoding="utf-8"))
+
+
+def test_every_round_of_the_event_travels_oldest_first(repo: Path, informe: Path, tmp_path, monkeypatch):
+    primera, segunda = dos_rondas(repo, informe)
+    assert new_con(repo, tmp_path, [primera, segunda], monkeypatch) == 0
+    a = declarada(repo)
+    assert a["event"]["head_commit"] == segunda["anchors"]["head_oid"]
+    assert a["extensions"]["dev.disensor.round"] == from_round(segunda, "diff", "B", "full", repo)["extensions"]["dev.disensor.round"]
+    rondas = a["extensions"]["dev.disensor.rounds"]
+    assert rondas["count"] == 2 and rondas["reviewer_seconds_total"] == 150
+    assert [r["head_oid"] for r in rondas["results"]] == [primera["anchors"]["head_oid"], segunda["anchors"]["head_oid"]]
+    assert [r["attempts"] for r in rondas["results"]] == [1, 2]
+    assert rondas["results"][0]["report_hash"] == "sha256:" + "c" * 64
+
+
+def test_one_round_declares_what_it_always_declared(repo: Path, informe: Path, tmp_path, monkeypatch):
+    assert new_con(repo, tmp_path, [resultado_de(repo, informe)], monkeypatch) == 0
+    assert list(declarada(repo)["extensions"]) == ["dev.disensor.round"]
+
+
+def test_rounds_out_of_order_are_refused(repo: Path, informe: Path, tmp_path, monkeypatch, capsys):
+    primera, segunda = dos_rondas(repo, informe)
+    git(repo, "checkout", "-q", primera["anchors"]["head_oid"])
+    informe_viejo = tmp_path / "viejo.md"
+    informe_viejo.write_text("viejo", encoding="utf-8")
+    primera["observed"]["report_path"] = str(informe_viejo)
+    primera["observed"]["report_hash"] = "sha256:" + hashlib.sha256(informe_viejo.read_bytes()).hexdigest()
+    assert new_con(repo, tmp_path, [segunda, primera], monkeypatch) == 1
+    assert "oldest first" in capsys.readouterr().out
+    assert not (repo / ".residue").exists() or not list((repo / ".residue").iterdir())
+
+
+@pytest.mark.parametrize("cambio, mensaje", [
+    ({"gate": "plan"}, "was a plan gate"),
+    ({"repository": "github.com/otro/repo"}, "was run in github.com/otro/repo"),
+    ({"result_version": "disensor/round-result/v1"}, "declares 'disensor/round-result/v1'"),
+    ({"declared": {"reviewer_id": None}}, "records no reviewer"),
+    ({"observed": {"attempts": "ninguno"}}, "malformed"),
+], ids=["otra compuerta", "otro repositorio", "version vieja", "sin revisor", "mal formado"])
+def test_an_earlier_round_that_is_not_of_this_event_is_refused(cambio, mensaje, repo: Path, informe: Path,
+                                                               tmp_path, monkeypatch, capsys):
+    primera, segunda = dos_rondas(repo, informe)
+    for clave, valor in cambio.items():
+        if isinstance(valor, dict):
+            primera[clave].update(valor)
+        else:
+            primera[clave] = valor
+    assert new_con(repo, tmp_path, [primera, segunda], monkeypatch) == 1
+    assert mensaje in capsys.readouterr().out
+
+
+def test_the_same_result_twice_is_refused(repo: Path, informe: Path, tmp_path, monkeypatch, capsys):
+    unica = resultado_de(repo, informe)
+    assert new_con(repo, tmp_path, [unica, unica], monkeypatch) == 1
+    assert "already given" in capsys.readouterr().out
+
+
+def test_two_results_cannot_both_come_from_standard_input(repo: Path, monkeypatch, capsys):
+    monkeypatch.chdir(repo)
+    args = build_parser().parse_args(["new", "--gate", "diff", "--round", "-", "--round", "-"])
+    assert args.func(args) == 1
+    assert "only one --round can be -" in capsys.readouterr().out
+
+
+def test_plan_rounds_carry_no_commit_and_keep_the_given_order(repo: Path, informe: Path, tmp_path, monkeypatch):
+    sin_commit = {"target_tip_oid": "", "merge_base_oid": "", "head_oid": ""}
+    primera = resultado_de(repo, informe, gate="plan", anchors=sin_commit, hashes={"pack_hash": "sha256:" + "1" * 64})
+    segunda = resultado_de(repo, informe, gate="plan", anchors=sin_commit)
+    assert new_con(repo, tmp_path, [primera, segunda], monkeypatch) == 0
+    resultados = declarada(repo)["extensions"]["dev.disensor.rounds"]["results"]
+    assert [r["pack_hash"][-1] for r in resultados] == ["1", "b"]
+    assert all("head_oid" not in r for r in resultados)
+
+
+def test_the_minimized_profile_admits_the_rounds_because_they_carry_no_commit(repo: Path, informe: Path, tmp_path,
+                                                                             monkeypatch):
+    from disensor.rules import validate_artifact
+
+    primera, segunda = dos_rondas(repo, informe)
+    assert new_con(repo, tmp_path, [primera, segunda], monkeypatch, "--profile", "minimized") == 0
+    extensiones = declarada(repo)["extensions"]
+    assert all("head_oid" not in r and "base_oid" not in r for r in extensiones["dev.disensor.rounds"]["results"])
+    ejemplo = json.loads((Path(__file__).resolve().parents[1] / "spec" / "examples"
+                          / "example_3_minimized_profile.json").read_text(encoding="utf-8"))
+    ejemplo["extensions"] = extensiones
+    assert validate_artifact(ejemplo) == []
+    ejemplo["extensions"]["dev.disensor.rounds"]["results"][0]["head_oid"] = primera["anchors"]["head_oid"]
+    assert validate_artifact(ejemplo), "un OID de git en la extension minimizada tendria que invalidar"

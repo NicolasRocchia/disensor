@@ -117,10 +117,12 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("--gate", "--compuerta", choices=["plan", "diff", "architecture"], default="diff")
     new.add_argument("--level", "--nivel", choices=["A", "B", "C"], default="B")
     new.add_argument("--profile", "--perfil", choices=["full", "minimized"], default="full")
-    new.add_argument("--round", metavar="RESULT",
+    new.add_argument("--round", metavar="RESULT", action="append",
                      help="Result of `disensor round` (or - for standard input): prefills what "
                           "the runner observed and anchors the declaration to the commits it "
-                          "actually reviewed.")
+                          "actually reviewed. Repeat it for an event with several rounds, oldest "
+                          "first: the last one is the round the declaration is anchored to, and "
+                          "the others are recorded with it.")
     new.set_defaults(func=main_new)
 
     validate = sub.add_parser("validate", aliases=["validar"],
