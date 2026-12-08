@@ -95,6 +95,15 @@ function respuestaDelRecibo(existente: Recibo, hash: string): Response {
   }, 409);
 }
 
+// Espejo de is_canonical_uuid en src/disensor/gate.py (G8): `uuid.UUID` acepta
+// cualquier version y variante, y su forma canonica es esta. El schema declara
+// `format: uuid` y ningun validador lo chequea, ni el de Python ni este.
+const UUID_CANONICO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function esUuidCanonico(id: unknown): id is string {
+  return typeof id === "string" && UUID_CANONICO.test(id);
+}
+
 async function ingestar(env: Env, req: Request): Promise<Response> {
   const orgId = await organizacionDelToken(env, req);
   if (!orgId) return json({ error: "token invalido o revocado" }, 401);
@@ -118,8 +127,20 @@ async function ingestar(env: Env, req: Request): Promise<Response> {
   const errores = validarArtefacto(artefacto, validar);
   if (errores.length > 0) return json({ error: "artefacto invalido", errores }, 422);
 
+  const idEvento: unknown = artefacto.event.event_id;
+  // Antes de buscar el recibo: el id es la mitad de la clave primaria, y con
+  // dos grafias del mismo UUID la busqueda no encuentra el recibo de la otra.
+  if (!esUuidCanonico(idEvento)) {
+    return json({
+      error: "artefacto invalido",
+      errores: [
+        `[G8] event_id ${JSON.stringify(idEvento)} is not a canonical UUID. Identity has to have `
+          + "one spelling: otherwise the same event written differently looks like two.",
+      ],
+    }, 422);
+  }
+
   const hash = await sha256Hex(crudo);
-  const idEvento: string = artefacto.event.event_id;
 
   // Idempotencia: el mismo evento con el mismo contenido devuelve el recibo
   // original; el mismo evento con otro contenido es un conflicto, nunca un

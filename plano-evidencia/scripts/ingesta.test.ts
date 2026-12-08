@@ -218,6 +218,41 @@ const idSuperada = JSON.parse(superada).event.event_id;
   ok(status === 500, "una escritura que falla sin recibo detras sigue siendo un error", status);
 }
 
+// 7. El event_id tiene una sola grafia. Las otras del mismo UUID no encuentran
+//    el recibo de la canonica y salian con uno propio; y lo que no es un UUID
+//    recibia recibo igual. Ninguna llega a buscar ni a escribir.
+{
+  const canonico = JSON.parse(vigente).event.event_id as string;
+  const conId = (id: unknown) => {
+    const art = JSON.parse(vigente);
+    art.event.event_id = id;
+    return JSON.stringify(art);
+  };
+  const grafias: [string, string][] = [
+    ["vacio", ""],
+    ["algo que no es un UUID", "no-uuid"],
+    ["en mayusculas", canonico.toUpperCase()],
+    ["con prefijo URN", `urn:uuid:${canonico}`],
+    ["entre llaves", `{${canonico}}`],
+    ["sin guiones", canonico.replaceAll("-", "")],
+    ["con un espacio al final", `${canonico} `],
+    ["con un salto de linea al final", `${canonico}\n`],
+  ];
+  for (const [nombre, id] of grafias) {
+    const hash = await sha256Hex(new TextEncoder().encode(conId(id)));
+    const recibidoEn = "2026-08-11T00:00:00.000Z";
+    const recibo = { hash, recibido_en: recibidoEn, firma: await firmarRecibo(SECRETO, hash, recibidoEn) };
+    const env = entorno({ recibo, idEvento: id });
+    const { status, body } = await post(env, conId(id));
+    ok(status === 422 && JSON.stringify(body.errores ?? "").includes("[G8]"),
+       `un event_id ${nombre} se rechaza por G8`, { status, body });
+    ok(env.escrito.length === 0 && body.recibo === undefined,
+       `y un event_id ${nombre} no recibe ni devuelve recibo`, { escrito: env.escrito.length, body });
+  }
+  ok(canonico === canonico.toLowerCase() && canonico.length === 36,
+     "el vector vigente lleva el id en su forma canonica, la que el caso 4 acepta", canonico);
+}
+
 console.log("---");
 console.log(fallas === 0 ? "INGESTA CONFORME" : `INGESTA: ${fallas} fallas`);
 process.exit(fallas === 0 ? 0 : 1);
