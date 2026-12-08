@@ -1,0 +1,79 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "6a8eee29-dfdf-4e47-92ba-e32354daf16b",
+    "created_at": "2026-12-08T02:37:05-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "f0b981b0452b0699e7899aeeb7fc001ba6a65f8b",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "ca3cd5d4d953411ca98e965fa98dc019c04c7a2c"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-fable-5-2"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": true,
+        "description": "La lectura por lotes corrió solo en Windows 11 con Python 3.14.2 y el git de esa máquina, antes de la ronda: ni Linux, ni macOS, ni un git más viejo, ni un repositorio con objetos sha256. La suite completa pasó ahí dos veces (1066 pasados y 11 salteados: una del generador con xdist, una del revisor en serie). La equivalencia del informe está comprobada de dos maneras y ninguna es una demostración: el HTML que el gate escribe sobre el PR #197 de este repositorio es byte a byte el mismo antes y después (un solo caso, con la historia de este repositorio), y un test compara cada lectura dentro y fuera de la sesión sobre un repositorio sintético con gitlink, criss-cross, commit huérfano y rutas no ASCII. Una ruta con salto de línea no se pudo crear en Windows: el test solo prueba que esa consulta vuelve a la llamada original. El límite de 20000 commits para resolver la ascendencia en memoria es una elección sin medir en un repositorio grande: por encima se le pregunta a git como antes, pero el costo de la caminata justo por debajo del límite no está medido. Las cifras (124,3 s y 1916 procesos antes; 25,4 s y 368 después; 9 s y 135 sin informe) son de una máquina y un PR. La Action con --no-report no corrió en GitHub antes de la ronda; el auto-gate de este PR usa la versión publicada, no la del árbol, así que solo el job `accion` de ci.yml la ejercita. La verificación de confinamiento es git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 341
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:27b0cf9047c6e804bdafe832f2d9b211612a62cec34e35f36adff6668503a142",
+      "report_hash": "sha256:ad47bc59c50d96933a4db0b0131b69ad65e66f833e4a8dcdfa1200a00e2e51a0",
+      "reviewer_seconds": 318,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
