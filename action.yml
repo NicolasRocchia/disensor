@@ -65,4 +65,4 @@ runs:
         DISENSOR_DIRECTORY: ${{ inputs.directory }}
         DISENSOR_CONFIG: ${{ inputs.config }}
       run: |
-        "$DISENSOR_PYTHON" -I -m disensor gate --directory="$DISENSOR_DIRECTORY" --config="$DISENSOR_CONFIG"
+        "$DISENSOR_PYTHON" -I -m disensor gate --no-report --directory="$DISENSOR_DIRECTORY" --config="$DISENSOR_CONFIG"

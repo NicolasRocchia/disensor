@@ -486,7 +486,9 @@ def test_the_action_installs_from_the_hashed_lock_into_its_own_venv():
     assert propio.endswith('"$ACTION_PATH"')
     for opcion in ("--no-deps", "--no-build-isolation", "--no-index"):
         assert opcion in propio, f"disensor se instala sin {opcion}"
-    assert any(l.startswith('"$DISENSOR_PYTHON" -I -m disensor gate ') for l in llamadas)
+    gate = [l for l in llamadas if l.startswith('"$DISENSOR_PYTHON" -I -m disensor gate ')]
+    assert len(gate) == 1
+    assert " --no-report " in gate[0], "la Action escribe un informe que nadie publica (#195)"
 
 
 def requisitos_del_lock(texto: str) -> list[str]:

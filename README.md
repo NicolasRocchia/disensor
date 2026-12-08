@@ -572,7 +572,10 @@ path on the last line. It writes it only when git ignores the file (`disensor in
 `init --upgrade` add the line to `.gitignore`), because `disensor round` demands
 a clean tree. Best effort and never silent: a failure of the report never
 changes the verdict, and ends in a `[gate] report: FAILED` line. `--report-out`
-picks another destination and `--no-report` skips it. The command itself is
+picks another destination and `--no-report` skips it. The GitHub Action
+skips it: the runner is thrown away and nothing publishes the file, so a
+workflow that wants the page runs `disensor report` in a step of its own. The
+command itself is
 for the rest: the directory as it is on disk, a date range, another file.
 
 ```bash
