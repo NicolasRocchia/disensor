@@ -32,6 +32,19 @@ el resultado, y `disensor new --gate <plan|diff|architecture> --level <A|B|C>
 observó (revisor, anclas, hashes), y no con el HEAD que haya cuando la corras.
 Los pasos 2, 4, 5 y 6 son los mismos en los dos caminos.
 
+Un evento con más de una ronda lleva todos los resultados, del más viejo al
+más nuevo: `--round primero.json --round segundo.json`. El último es la ronda
+a la que queda anclada la declaración, con los mismos chequeos que una ronda
+sola. Los anteriores tienen que ser de la misma compuerta y del mismo
+repositorio y, cuando llevan un commit, revisar uno que la ronda siguiente
+tiene detrás; no se les pide el informe en disco. Viajan bajo
+`extensions["dev.disensor.rounds"]`: `count`, `reviewer_seconds_total` cuando
+todas las rondas se cronometraron, y `results`, una entrada por ronda con sus
+hashes, los segundos de su revisor, cuántos intentos llevó y, en el perfil
+completo, los commits que revisó. Es dato declarado: ninguna regla y ninguna
+compuerta lo lee. Una ronda de plan o de arquitectura no lleva commit, así
+que el orden de esas es el que diste.
+
 1. `disensor prompt --gate <plan|diff|architecture>` imprime la consigna adversarial.
    Entregásela, junto con el material bajo revisión, a un revisor de OTRA familia
    de modelo. Con un plan gratuito alcanza. La misma familia que el generador es

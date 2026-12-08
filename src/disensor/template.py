@@ -92,16 +92,17 @@ def template(gate: str, level: str, profile: str, cwd: Path) -> dict:
 def main_new(args) -> int:
     directory = Path(args.directory)
     directory.mkdir(parents=True, exist_ok=True)
-    if getattr(args, "round", None):
+    origenes = getattr(args, "round", None) or []
+    if isinstance(origenes, str):
+        origenes = [origenes]
+    if origenes:
         try:
-            crudo = sys.stdin.read() if args.round == "-" else Path(args.round).read_text(encoding="utf-8")
-            resultado = json.loads(crudo)
-            if not isinstance(resultado, dict):
-                raise RoundMismatch(
-                    "the result is not a JSON object: --round takes the file `disensor round` "
-                    "wrote with --result, or its standard output"
-                )
-            a = from_round(resultado, args.gate, args.level, args.profile, Path.cwd())
+            if origenes.count("-") > 1:
+                raise RoundMismatch("standard input carries one result, so only one --round can be -")
+            resultados = [_read_result(origen) for origen in origenes]
+            a = from_round(resultados[-1], args.gate, args.level, args.profile, Path.cwd())
+            if len(resultados) > 1:
+                a["extensions"]["dev.disensor.rounds"] = event_rounds(resultados, args.profile, Path.cwd())
         except (RoundMismatch, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             print(f"new: {exc}")
             return 1
@@ -119,6 +120,101 @@ def main_new(args) -> int:
 
 class RoundMismatch(Exception):
     """The result does not describe what is in front of us right now."""
+
+
+def _read_result(origen: str) -> dict:
+    crudo = sys.stdin.read() if origen == "-" else Path(origen).read_text(encoding="utf-8")
+    resultado = json.loads(crudo)
+    if not isinstance(resultado, dict):
+        raise RoundMismatch(
+            "the result is not a JSON object: --round takes the file `disensor round` "
+            "wrote with --result, or its standard output"
+        )
+    return resultado
+
+
+def event_rounds(resultados: list[dict], profile: str, cwd: Path) -> dict:
+    """Every round of one event, oldest first, for `extensions["dev.disensor.rounds"]`.
+
+    The last result is the round the declaration is anchored to and went
+    through `from_round`. The earlier ones are not asked for their report on
+    disk: only its hash travels. Nothing reads this back: it is declared data,
+    like the rest of the extension space (#73).
+    """
+    ancla = resultados[-1]
+    total = len(resultados)
+    for n, previo in enumerate(resultados[:-1], start=1):
+        donde = f"round {n} of {total}"
+        _require_shape(previo)
+        version = previo.get("result_version")
+        if version not in READABLE_RESULTS:
+            raise RoundMismatch(f"{donde} declares {version!r} and this disensor reads {ROUND_RESULT_VERSION}")
+        if previo.get("declared", {}).get("reviewer_id") is None:
+            raise RoundMismatch(f"{donde} records no reviewer: it never got an answer, so there is no round to record")
+        if previo.get("gate") != ancla.get("gate"):
+            raise RoundMismatch(
+                f"{donde} was a {previo.get('gate')} gate and the last one a {ancla.get('gate')} gate: "
+                "the rounds of one event review the same thing"
+            )
+        uno, otro = previo.get("repository"), ancla.get("repository")
+        if uno and otro and not _same_repository(uno, otro):
+            raise RoundMismatch(f"{donde} was run in {uno} and the last one in {otro}")
+
+    vistos: set[tuple] = set()
+    for n, resultado in enumerate(resultados, start=1):
+        clave = (resultado.get("hashes", {}).get("pack_hash"), resultado.get("observed", {}).get("report_hash"))
+        if clave in vistos:
+            raise RoundMismatch(f"round {n} of {total} is a result already given: each --round is a different round")
+        vistos.add(clave)
+
+    # El orden de los flags es lo que se declara, asi que se contrasta con lo
+    # unico que git puede decir: cada ronda mira un commit que la siguiente
+    # tiene detras. Una ronda de plan no tiene commit y queda en el orden dado.
+    for n in range(1, total):
+        antes = resultados[n - 1].get("anchors", {}).get("head_oid")
+        despues = resultados[n].get("anchors", {}).get("head_oid")
+        if not antes or not despues:
+            continue
+        try:
+            en_orden = gitctx.is_ancestor(antes, despues, cwd)
+        except gitctx.GitError as exc:
+            raise RoundMismatch(f"round {n} of {total} cannot be placed in this repository: {exc}") from exc
+        if not en_orden:
+            raise RoundMismatch(
+                f"round {n} of {total} reviewed {antes[:9]}, which is not behind what round {n + 1} "
+                f"reviewed ({despues[:9]}). --round goes oldest first, and every round of one event "
+                "looks at the same branch further along"
+            )
+
+    entradas = [_round_entry(resultado, profile) for resultado in resultados]
+    out: dict = {"count": total}
+    segundos = [entrada.get("reviewer_seconds") for entrada in entradas]
+    if all(s is not None for s in segundos):
+        out["reviewer_seconds_total"] = sum(segundos)
+    out["results"] = entradas
+    return out
+
+
+def _round_entry(resultado: dict, profile: str) -> dict:
+    anclas = resultado.get("anchors", {})
+    observado = resultado.get("observed", {})
+    hashes = resultado.get("hashes", {})
+    entrada: dict = {"result_version": READABLE_RESULTS[resultado["result_version"]]}
+    # En el perfil minimizado un texto de la extension solo puede ser un
+    # sha256, y un OID de git no lo es: los commits van solo en el completo.
+    if profile != "minimized":
+        for clave, origen in (("base_oid", "merge_base_oid"), ("head_oid", "head_oid")):
+            if anclas.get(origen):
+                entrada[clave] = anclas[origen]
+    for clave, valor in (("pack_hash", hashes.get("pack_hash")), ("report_hash", observado.get("report_hash")),
+                         ("material_hash", hashes.get("material_hash"))):
+        if valor:
+            entrada[clave] = valor
+    segundos = _reviewer_seconds(resultado)
+    if segundos is not None:
+        entrada["reviewer_seconds"] = segundos
+    entrada["attempts"] = len(observado.get("attempts", []))
+    return entrada
 
 
 def from_round(resultado: dict, gate: str, level: str, profile: str, cwd: Path) -> dict:

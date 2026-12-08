@@ -27,6 +27,18 @@ anchors the result, and `disensor new --gate <plan|diff|architecture> --level
 round observed (reviewer, anchors, hashes), not with whatever HEAD is when you
 run it. Steps 2, 4, 5 and 6 are the same on both paths.
 
+An event with more than one round takes every result, oldest first: `--round
+first.json --round second.json`. The last one is the round the declaration is
+anchored to, with the same checks as a single round. The earlier ones have to
+be the same gate and the same repository and, when they carry a commit, review
+one that the next round has behind it; their reports are not asked for on
+disk. They travel under `extensions["dev.disensor.rounds"]`: `count`,
+`reviewer_seconds_total` when every round was timed, and `results`, one entry
+per round with its hashes, the seconds of its reviewer, how many attempts it
+took and, in the full profile, the commits it reviewed. It is declared data:
+no rule and no gate reads it. A plan or architecture round carries no commit,
+so the order of those is the one you gave.
+
 1. `disensor prompt --gate <plan|diff|architecture>` prints the adversarial brief. Hand it,
    together with the material under review, to a reviewer from ANOTHER model
    family.

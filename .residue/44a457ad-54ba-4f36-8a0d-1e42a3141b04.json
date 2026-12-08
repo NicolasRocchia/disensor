@@ -1,0 +1,79 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "44a457ad-54ba-4f36-8a0d-1e42a3141b04",
+    "created_at": "2026-12-08T02:55:19-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "ec642175382187af5611e7f82147a85cf30021fa",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "ade36f5e709d73d1fbd3ff2f0011ccd5f786ab67"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-fable-5-2"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "`new --round` repetido no corrió sobre resultados reales de `disensor round`: los tests arman los resultados a mano con la forma v6, y esta misma declaración sale de una sola ronda, con el disensor publicado y no con el del árbol. El primer evento real con dos rondas es el que lo ejercita. La suite completa pasó solo en Windows 11 con Python 3.14.2 antes de la ronda (1096 pasados y 11 salteados: el generador con xdist, el revisor en serie); ni Linux ni macOS. El orden de las rondas se contrasta con git solo cuando las dos llevan commit: en compuerta plan o arquitectura queda el orden que se dio, sin verificar, y la guía lo dice. La extensión sigue siendo dato declarado que ninguna compuerta lee, así que una declaración puede llevar rondas que no ocurrieron sin que el gate lo note; es el límite de #73 y no cambia acá. La validez en el perfil minimizado está probada contra el esquema v0.4 con un ejemplo del repositorio, no con una declaración real de ese perfil. La verificación de confinamiento es git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 487
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:dbe260d22a02a573fb35d71ecdc014388275ac6833d0965122efa11e8308947e",
+      "report_hash": "sha256:57ddaa7fa05200555d55340d4df40ac8310e8943b293448addd39387628d98a2",
+      "reviewer_seconds": 458,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
