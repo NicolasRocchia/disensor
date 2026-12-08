@@ -56,7 +56,7 @@ def resolve_tag_commit(version: str, runner=subprocess.run) -> str:
             # git call of the package (#75). Resolving inside the try keeps a
             # missing git on the graceful path below.
             [programs.require("git"), "ls-remote", ACTION_REPOSITORY, tag, tag + "^{}"],
-            capture_output=True, text=True, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
             # A blackholed network hangs ls-remote forever and a hung init is
             # worse than a tag pin; and git must never stop to ask a human
             # for credentials on a public repository (both findings of the

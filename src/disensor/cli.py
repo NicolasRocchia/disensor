@@ -392,7 +392,17 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _utf8_output() -> None:
+    # Una salida redirigida en Windows es cp1252, tambien bajo `python -I`: una
+    # ruta que no entra ahi revienta en print() y el gate queda sin veredicto (#199).
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 def main() -> None:
+    _utf8_output()
     args = build_parser().parse_args()
     sys.exit(args.func(args))
 
