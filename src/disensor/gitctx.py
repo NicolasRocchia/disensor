@@ -58,10 +58,19 @@ def run_git(
     decides what one means. `without` names variables of the user's
     environment this call must not inherit.
     """
-    return subprocess.run(
+    r = subprocess.run(
         [programs.require("git"), *READ_ONLY, *args],
-        capture_output=True, text=text, cwd=cwd, check=False, env=_git_env(without),
+        capture_output=True, cwd=cwd, check=False, env=_git_env(without),
     )
+    if not text:
+        return r
+    # Nunca text=True: decodifica con la pagina local, que en Windows es cp1252
+    # salvo PYTHONUTF8, y `python -I` lo ignora. git emite las rutas en UTF-8 (#199).
+    try:
+        salida = r.stdout.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise GitError(f"git {' '.join(args)}: the output is not valid UTF-8 ({exc})") from exc
+    return subprocess.CompletedProcess(r.args, r.returncode, salida, r.stderr.decode("utf-8", "replace"))
 
 
 def _git_env(without: tuple[str, ...]) -> dict[str, str]:

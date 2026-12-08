@@ -1,0 +1,85 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "810182ac-8f6d-429a-8450-8e5a90371451",
+    "created_at": "2026-12-08T02:10:55-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "6b18f3e7f7aa70e01134b23c30d9a4d787692f2d",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "ec7cfcbed2160cac92f59a6fd9148ef0ea94b884"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-fable-5-2"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "La suite corrió solo en Windows con Python 3.14, del lado del generador y del revisor, con los mismos números (1059 pasados, 11 saltados). Los tests nuevos fuerzan un locale sin UTF-8 con `-X utf8=0`, `PYTHONCOERCECLOCALE=0` y `LC_ALL=C`: en Windows eso da cp1252, y qué da en Linux y en macOS, y con las versiones de Python de la matriz desde 3.10, lo muestra recién el CI de este PR. En macOS el sistema de archivos descompone los acentos de los nombres; los tests comparan en NFC para absorberlo y eso tampoco se observó. Una salida de git que no es UTF-8 válido se probó con un `subprocess.run` sustituido, no con un archivo real cuyo nombre tenga esos bytes: en Windows no se puede crear, y el revisor lo declara igual. La verificación de confinamiento es git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "third_party_no_test_environment",
+        "requires_human_attention": false,
+        "description": "El fallo original es el de la Action en un runner Windows, donde `python -I` ignora PYTHONUTF8. Se reprodujo y se verificó el arreglo en una máquina local con `python -I` sobre un repositorio de prueba con tres rutas fuera de ASCII, no en un runner de GitHub. El job del auto-gate juzga este PR con la Action fijada por commit en la 0.17.0, que no incluye este cambio, y corre en Linux: el gate que lo juzga no es el código que se declara. Tampoco se observó cómo leen la salida, que en Windows pasa de cp1252 a UTF-8 cuando está redirigida, los consumidores que la capturan con la página local, PowerShell 5.1 entre ellos."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    }
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:f97d1cfe4d7160ca76385993b30cb17ad9a8932effda54cbffb6447d76934321",
+      "report_hash": "sha256:9eb601d5338f577bef88e8b44cd31ebe5131f6a478dfc55dab3f45a38c2e6051",
+      "reviewer_seconds": 419,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
