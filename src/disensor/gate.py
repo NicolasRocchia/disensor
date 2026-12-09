@@ -809,10 +809,26 @@ def review_requirement(directory, config_path, base, head, repo_dir: Path):
     return ctx, classify_requirement(ctx)
 
 
+@dataclass(frozen=True)
+class Coverage:
+    errors: list[str]
+    notes: list[str]
+    demanding: list[str]
+    witnesses: list[Artifact]
+
+
 def evaluate_coverage(
     artifacts: list[Artifact], ordinary: list[str], config: dict, evidence_root: str, config_path: str,
     declarations: set[str],
 ) -> tuple[list[str], list[str], list[str]]:
+    coverage = assess_coverage(artifacts, ordinary, config, evidence_root, config_path, declarations)
+    return coverage.errors, coverage.notes, coverage.demanding
+
+
+def assess_coverage(
+    artifacts: list[Artifact], ordinary: list[str], config: dict, evidence_root: str, config_path: str,
+    declarations: set[str],
+) -> Coverage:
     """G1, G6 and G7: every path covered, and somebody saw the whole final tree.
 
     El alcance por ruta lo resuelve `accepts_for`, la misma funcion que usa
@@ -836,7 +852,7 @@ def evaluate_coverage(
     if not demanding:
         # Every changed path is exempt by a policy someone wrote in the base on
         # purpose. Demanding a declaration anyway would contradict the exemption.
-        return errors, notes, demanding
+        return Coverage(errors, notes, demanding, [])
 
     if not usable:
         errors.append(
@@ -844,7 +860,7 @@ def evaluate_coverage(
             "declaration. The declaration lists concrete residue or says explicitly that "
             "there was none; an empty field is not a declaration."
         )
-        return errors, notes, demanding
+        return Coverage(errors, notes, demanding, [])
 
     for path in demanding:
         if not any(a.gate in accepts[path] and a.qualifies_for(path) for a in usable):
@@ -868,7 +884,7 @@ def evaluate_coverage(
             "[G7] the changed paths admit no common gate, so no single review can witness "
             "the integrated tree. Split the PR or widen the scope policy."
         )
-        return errors, notes, demanding
+        return Coverage(errors, notes, demanding, [])
 
     # El testigo tiene que haber visto el arbol que se mergea, y una ruta que
     # cambio despues de su ronda y volvio a la base ya no esta en `demanding`
@@ -899,7 +915,7 @@ def evaluate_coverage(
             f"({' or '.join(sorted(required_gates))}) has to reach the head with no path that "
             "requires review changed behind it."
         )
-    return errors, notes, demanding
+    return Coverage(errors, notes, demanding, witnesses)
 
 
 def post_comment(body: str, judged_head: str) -> str:
