@@ -11,6 +11,63 @@ sentence ends with a full stop, and the references to README sections became
 links. The versions that paragraph did not describe (0.9.1, 0.6.5, 0.6.2,
 0.3.0 and 0.1.0) have no entry, and there was no 0.8.0.
 
+## 0.18.0 (2026-12-09)
+
+This version moves to residue/v0.5: the diff declaration of a pull request
+says what became of the commitments of the plan declared in the same pull
+request, and an `other` execution gap has to say which gap it is ([#218](https://github.com/NicolasRocchia/disensor/pull/218)).
+Reviewing the plan stays optional: a pull request that declares no plan writes
+no rows, its pack does not change, and nothing in the gate fails because of it.
+In a full-profile v0.5 plan, an `incorporated` finding is a commitment, unless
+the fix closed within the plan itself, declared with
+`fix_verification.type: closed_in_plan` and a `reference`; a plan can no longer
+declare a fix verified with `diff_gate` or `specific_test`, and a commitment
+needs a `description` (R14). `disensor round --gate diff` finds the plans the
+pull request adds and hands their commitments to the reviewer, as data, at the
+end of the pack. `new --round` preloads one row per commitment in
+`plan_followups`: `unanswered` with a `FILL_IN` if it reached the round,
+`not_delivered` if it did not, `changed_after_round` if its fingerprint
+changed; it also accepts a HEAD that moved after the round only by declarations
+of the pull request. Each row ends as `confirmed`, carried into a finding with
+`plan_origin`, or `unanswered` with a `commitment_unanswered` execution gap
+that requires human attention. G10 checks the rows against the pull request:
+every commitment needs a row with its current fingerprint in a diff
+declaration that witnesses the pull request, every row names a commitment of
+the pull request, and among witnesses the negative outcome wins; without a
+diff witness, the follow-up is noted as not evaluated. `branch` applies G10
+too, the report and the gate's comment list each commitment with its outcome,
+and `disensor pack` gains `--directory`. An `other` execution gap needs a
+description of at least 10 characters besides whitespace in the full profile,
+and a `description_hash` in the minimized one (R15, [#51](https://github.com/NicolasRocchia/disensor/issues/51)), and
+`gap_reason` gains `unobservable_before_release` ([#52](https://github.com/NicolasRocchia/disensor/issues/52)) and
+`reviewer_confinement` ([#53](https://github.com/NicolasRocchia/disensor/issues/53)). The evidence plane applies R14 and R15;
+G10 needs the git range and stays out of it. Outside the schema: `validate`
+and the gate warn when `metrics.extra_time_sec` is below the
+`reviewer_seconds` of the round, which the cycle contains ([#209](https://github.com/NicolasRocchia/disensor/pull/209)); `new
+--round` can be repeated, from the oldest result to the newest, and the
+declaration carries every round of the event in
+`extensions["dev.disensor.rounds"]` ([#212](https://github.com/NicolasRocchia/disensor/pull/212)); the gate reads the output of
+git as UTF-8 and the CLI writes UTF-8, so on Windows a path outside the local
+code page no longer leaves the gate without a verdict ([#207](https://github.com/NicolasRocchia/disensor/pull/207),
+[#199](https://github.com/NicolasRocchia/disensor/issues/199)); the report reads git in batches, from 124 to 25 seconds on a
+real pull request on Windows, and the Action no longer writes it, because
+nobody published it ([#210](https://github.com/NicolasRocchia/disensor/pull/210)); the ingestion of the evidence plane rejects
+with G8 an `event_id` that is not a canonical UUID ([#211](https://github.com/NicolasRocchia/disensor/pull/211), [#200](https://github.com/NicolasRocchia/disensor/issues/200));
+and the help of `validate` names the rules it applies ([#214](https://github.com/NicolasRocchia/disensor/pull/214)). The `test`
+extra adds `pytest-xdist` ([#208](https://github.com/NicolasRocchia/disensor/pull/208)). What changes for whoever uses it:
+`disensor new` emits residue/v0.5, which a gate older than 0.18.0 does not
+know, and a 0.18.0 gate rejects a new v0.4 declaration by G9, so the CLI and
+the pin of the gate move together, in the same pull request; `disensor init
+--upgrade` moves the pin. Historical v0.4 declarations keep validating under
+their own rules. The round result moves to `disensor/round-result/v7`, which
+an older `new --round` does not read; v4 to v6 are still read, and the
+commitments they could not carry are preloaded as `not_delivered`. On Windows,
+the redirected output of every subcommand goes from the local code page to
+UTF-8, and `run_git` no longer translates `\r\n` in the output of git. The
+`prompt_hash` of the three briefs did not change, and a round without
+commitments builds the same pack as in 0.17.0. The runbook block that `init`
+writes did not change.
+
 ## 0.17.0 (2026-12-04)
 
 This version hardens the gate, the pack and the round, still on residue/v0.4
