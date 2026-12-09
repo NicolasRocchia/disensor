@@ -204,7 +204,7 @@ def test_an_unknown_version_fails_instead_of_guessing(diff):
 
 def test_each_version_has_its_own_frozen_resource():
     """Un recurso por version, y cada uno fija la suya con const."""
-    for version in ("residue/v0.2", "residue/v0.3", "residue/v0.4"):
+    for version in ("residue/v0.2", "residue/v0.3", "residue/v0.4", "residue/v0.5"):
         s = load_schema(version)
         declarado = s["properties"]["schema"]
         fijado = declarado.get("const") or declarado.get("enum")

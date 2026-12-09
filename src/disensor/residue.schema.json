@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://www.pelatech.com.ar/specs/residue/v0.4/residue.schema.json",
+  "$id": "https://www.pelatech.com.ar/specs/residue/v0.5/residue.schema.json",
   "title": "Residue declaration of an adversarial review event (controlled disagreement)",
-  "description": "Artifact that an adversarial review event emits at the close of the cycle. It declares residue, not coverage (protocol, section 9): it lists what the cycle could not close by itself, or expressly declares its absence. Resolved and verified findings are not residue; their evidence is the diff. Provisional version v0.4, subject to ratification. v0.2 renames every key and enum from Spanish (residuo/v0.1) to English; the mapping is documented in the repository glossary. No structural semantics changed between v0.1 and v0.2.",
+  "description": "Artifact that an adversarial review event emits at the close of the cycle. It declares residue, not coverage (protocol, section 9): it lists what the cycle could not close by itself, or expressly declares its absence. Resolved and verified findings are not residue; their evidence is the diff. Provisional version v0.5, subject to ratification. v0.2 renames every key and enum from Spanish (residuo/v0.1) to English; the mapping is documented in the repository glossary. No structural semantics changed between v0.1 and v0.2.",
   "type": "object",
   "required": [
     "schema",
@@ -15,7 +15,7 @@
   "additionalProperties": false,
   "properties": {
     "schema": {
-      "const": "residue/v0.4",
+      "const": "residue/v0.5",
       "description": "Schema version identifier. v0.4 adds declared independence: a round that could not reach another model family is recorded as what it is, a degraded mode with its own residue, instead of being impossible to declare at all."
     },
     "profile": {

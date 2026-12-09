@@ -167,6 +167,7 @@ VERSION_NOTE = {
     "residue/v0.2": "casi sin ubicaciones; sin independencia ni endurecimiento del revisor",
     "residue/v0.3": "sin independencia ni endurecimiento del revisor",
     "residue/v0.4": "completa",
+    "residue/v0.5": "completa",
 }
 UNKNOWN_VERSION_NOTE = "versión que este informe no conoce: se muestra lo que trae"
 

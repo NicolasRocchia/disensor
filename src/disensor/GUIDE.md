@@ -1,4 +1,4 @@
-# How to fill a residue declaration (residue/v0.4)
+# How to fill a residue declaration (residue/v0.5)
 
 This guide is the single source of truth for filling the artifact that
 `disensor new` creates under `.residue/`. It ships inside the package:

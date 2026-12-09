@@ -1,5 +1,5 @@
 /**
- * TypeScript port of the residue artifact validator (schema v0.2 to v0.4).
+ * TypeScript port of the residue artifact validator (schema v0.2 to v0.5).
  *
  * Mirror of src/disensor/rules.py (the Python reference implementation).
  * Parity is not ensured by reading the code: it is ensured by running the
@@ -329,6 +329,7 @@ export const SCHEMA_FILES: Record<string, string> = {
   "residue/v0.2": "residue.schema.v0.2.json",
   "residue/v0.3": "residue.schema.v0.3.json",
   "residue/v0.4": "residue.schema.v0.4.json",
+  "residue/v0.5": "residue.schema.v0.5.json",
 };
 
 /**

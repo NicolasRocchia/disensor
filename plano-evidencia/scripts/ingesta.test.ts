@@ -130,7 +130,7 @@ function ok(cond: boolean, que: string, detalle: unknown = "") {
 }
 
 const superada = vector("v0.3", "valid_diff_gate.json");
-const vigente = vector("v0.4", "valid_diff_gate.json");
+const vigente = vector("v0.5", "valid_diff_gate.json");
 const idSuperada = JSON.parse(superada).event.event_id;
 
 // 1. Una version superada, nunca vista, se rechaza por lo que es: la emision de

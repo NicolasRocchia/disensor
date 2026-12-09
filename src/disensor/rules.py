@@ -37,7 +37,7 @@ MINIMIZED_FORBIDDEN_TEXT_FIELDS = {"title", "description", "location"}
 TEMPLATE_MARKER = "FILL_IN"
 
 
-CURRENT = "residue/v0.4"
+CURRENT = "residue/v0.5"
 
 # Un recurso por version, inmutable. Un solo archivo con todas las versiones en
 # un enum alcanzaba para dos y deja de alcanzar para tres: una declaracion vieja
@@ -48,6 +48,7 @@ SCHEMA_FILES = {
     "residue/v0.2": "residue.schema.v0.2.json",
     "residue/v0.3": "residue.schema.v0.3.json",
     "residue/v0.4": "residue.schema.v0.4.json",
+    "residue/v0.5": "residue.schema.v0.5.json",
 }
 
 

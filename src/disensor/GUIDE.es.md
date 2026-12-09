@@ -1,4 +1,4 @@
-# Cómo se llena una declaración de residuo (residue/v0.4)
+# Cómo se llena una declaración de residuo (residue/v0.5)
 
 > **Traducción.** La versión normativa es [`GUIDE.md`](GUIDE.md), en inglés, que
 > es la que imprime `disensor guide`. Si las dos difieren, manda la inglesa:
