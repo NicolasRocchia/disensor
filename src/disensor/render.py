@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import re
 
+from .commitments import is_commitment
+from .rules import applies_from
+
 MARKER = "<!-- disensor-gate -->"
 
 # El comentario del PR y el resumen del job son markdown que GitHub renderiza, y
@@ -202,6 +205,8 @@ def _item_line(item: dict, profile: str) -> str:
         about.append(f"finding {md_literal(item['finding_ref'])}")
     if item.get("reviewer_ref"):
         about.append(f"reviewer {md_literal(item['reviewer_ref'])}")
+    about += [f"commitment {md_literal(p['finding'])} of plan {md_code(p['plan_event'][:8])}"
+              for p in item.get("plan_origin") or []]
     ref = f" ({', '.join(about)})" if about else ""
     detail = ""
     if profile == "full" and item.get("description"):
@@ -242,6 +247,20 @@ def _counts_summary(a: dict) -> str:
     return f"{c['total_findings']} findings: {detail}."
 
 
+def _followup_pair(row: dict) -> str:
+    cause = f" ({md_literal(row['cause'].replace('_', ' '))})" if row.get("cause") else ""
+    return md_code(f"{row['plan_event'][:8]} {row['finding']}") + cause
+
+
+def _followup_line(rows: list[dict]) -> str:
+    parts = []
+    for outcome in ("confirmed", "finding", "unanswered"):
+        pairs = [_followup_pair(r) for r in rows if r["outcome"] == outcome]
+        if pairs:
+            parts.append(f"{outcome}: {', '.join(pairs)}")
+    return "Plan follow-up: " + "; ".join(parts) + "."
+
+
 def render_artifact(a: dict) -> str:
     ev = a["event"]
     ac = a["actors"]
@@ -268,6 +287,13 @@ def render_artifact(a: dict) -> str:
     if ev["abbreviated_path"].get("used"):
         justification = md_literal(ev["abbreviated_path"].get("justification", ""))
         lines.append(f"Abbreviated path used. Justification: {justification}")
+    commitments = [f["id"] for f in a.get("findings") or [] if ev["gate"] == "plan"
+                   and applies_from(a["schema"], "residue/v0.5") and is_commitment(f)]
+    if commitments:
+        lines.append(f"Leaves {len(commitments)} commitment(s) for the diff of this pull request, "
+                     f"not closed until it answers them: {', '.join(md_literal(c) for c in commitments)}.")
+    if a.get("plan_followups"):
+        lines.append(_followup_line(a["plan_followups"]))
     lines.append("")
     residue = a["residue"]
     items = residue.get("items") or []
