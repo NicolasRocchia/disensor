@@ -1,0 +1,86 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "26cafb90-50b7-4363-b991-fb9254aa7787",
+    "created_at": "2026-12-09T13:32:39-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "247807dfb67a5ecf009763e53e323d729ca2aa69",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "28ac667dbfc3a77d0b872adedcd280e304f5656a"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-opus-5-5"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "El workflow con el pin nuevo corre por primera vez en el CI de este PR: ni el revisor ni el generador pueden hacer que GitHub resuelva la Action en 28ac667 y la corra con los permisos y el evento de un runner. Lo verificado en local: el tag remoto v0.18.0 apunta directo a ese commit, que es el merge del PR #220 y declara la versión 0.18.0, y lo publicado en PyPI es igual al artefacto del run 48346983983. Este PR también cierra la ventana de transición del job accion: con el pin y el árbol en v0.5, la Action tiene que pasar con esta declaración, la rama que hasta ahora no había corrido en un runner."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "Las 12 pruebas salteadas en Windows no corrieron en la ronda ni en la suite del generador (1256 passed en las dos); las cubren los jobs de tests de Linux y macOS. El confinamiento se verificó con git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 383
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:2883d60f1edfb06c8d1b292a753408c08119b4603c4b3ba60010fcba1cd60f64",
+      "report_hash": "sha256:8b035b590f478c21101907248e50f2df1a60777a8b9b9fee5a3c679a28019800",
+      "reviewer_seconds": 333,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
