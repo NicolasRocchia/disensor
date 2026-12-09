@@ -9,10 +9,10 @@ guide; the skill sends here for every field.
 The validator (`disensor validate`) enforces much of what is described here,
 but not all of it: where a validator rule exists, this guide names it, and what
 is not named is the method's obligation that nobody checks for you. The CI gate adds
-its own checks, G1 to G9: some read the artifact you are filling (its level,
+its own checks, G1 to G10: some read the artifact you are filling (its level,
 its confinement, whether its reviewed commit belongs to the pull request) and
 some read the pull request as a whole (coverage, integration witness,
-append-only evidence). They are documented in the reference, not here.
+append-only evidence, the follow-up of its plans). They are documented in the reference, not here.
 Filling the artifact correctly the first time is cheaper than iterating against
 their errors.
 
@@ -78,8 +78,9 @@ objects of both sides. `new --round` then adds an `execution_gap` item whose
 `FILL_IN` names them. If the reviewer read both sides of each, delete the item;
 if not, keep it and say what was left unread. In the minimized profile the
 `FILL_IN` does not name them (they are under `observed.binary_files` in the
-result) and the item carries no description: remove it and leave the item
-without one. It is a reminder that blocks validation until someone decides,
+result) and the item cannot carry a description: write what was left unread
+where your team keeps that record, put its sha256 in `description_hash`
+(`disensor hash <file>`) and delete the description (R15). It is a reminder that blocks validation until someone decides,
 not a check per path: nothing verifies whether the reviewer opened them.
 
 Declare what happened, not what should have happened. An event without
@@ -92,12 +93,22 @@ failure.
 demand afterwards. Each one has its own packaged brief.
 
 - **`plan`**: the plan before implementing. The cheapest moment to be wrong.
-  An `incorporated` finding here may close with `fix_verification` of type
-  `pending_in_diff_gate`, because the fix has not been written yet.
+  An `incorporated` finding here is a commitment: the fix has not been
+  written yet, so from residue/v0.5 the plan cannot claim it verified
+  (`diff_gate` and `specific_test` fail, R14). Leave `fix_verification` out or
+  use `pending_in_diff_gate`, and in the full profile give the finding a
+  `description`: it is what the diff round will be asked about. When the fix
+  closed within the plan itself, because the corrected plan no longer proposes
+  what the finding objected to, say so with `closed_in_plan` and a `reference`
+  that says where; then it is not a commitment. Reviewing the plan stays
+  optional: a pull request that declares no plan has no commitments and pays
+  nothing for them.
 - **`diff`**: the change before merging. This is the one the CI gate demands for
   code, and the only one where `incorporated` requires the fix to have passed
   its own verification (`diff_gate` or `specific_test`, rule R7). Applying the
-  fix is not closing the finding; verifying it is.
+  fix is not closing the finding; verifying it is. When the same pull request
+  declares a plan, its diff round receives the commitments of that plan and
+  the declaration says what became of each (see Plan follow-up).
 - **`architecture`**: a design decision or a comparison of alternatives, when
   the question is not whether the code is right but whether the shape is. Same
   contract as the others; what changes is the brief and the horizon of the
@@ -105,6 +116,51 @@ demand afterwards. Each one has its own packaged brief.
 
 A repository declares in its configuration which gate it accepts for which
 paths. By default everything demands `diff`.
+
+## Plan follow-up
+
+Only a plan declared in the same pull request leaves commitments, and only one
+written under residue/v0.5 in the full profile: a minimized plan carries no
+text to hand over. A commitment is named by its pair, the `event_id` of the
+plan and the `id` of the finding, and fingerprinted by `commitment_hash`: the
+sha256 of its title, description, location and `remedy_adjustment`. Editing
+any of those after the round changes the fingerprint; editing its severity or
+its verification does not.
+
+`disensor round --gate diff` finds the plans the pull request adds and hands
+their commitments to the reviewer after the material, as data. `new --round`
+then writes one row per commitment in `plan_followups`, right after `residue`:
+
+- delivered to the round: `outcome: unanswered` with `cause: not_answered`,
+  plus an `execution_gap` item with `gap_reason: commitment_unanswered` whose
+  `FILL_IN` you resolve. Read what the reviewer said and change the row to what
+  happened.
+- not delivered, because the plan arrived after the round or the result
+  predates the follow-up: `cause: not_delivered`.
+- delivered with another fingerprint, because the plan changed after the
+  round: `cause: changed_after_round`.
+
+The three outcomes, checked within the declaration by R14:
+
+- `confirmed`: the round checked that the code keeps the commitment. Nothing
+  else in the declaration claims the pair.
+- `finding`: the round raised something about it, and that finding of this
+  declaration carries the pair in `plan_origin`.
+- `unanswered`: nobody verified it. An `execution_gap` item with
+  `gap_reason: commitment_unanswered` carries the pair in `plan_origin`, with
+  `requires_human_attention: true` and, in the full profile, a description of
+  why. One item per cause, which may group several commitments: in Level A a
+  single `lead_acceptance` then covers them (R5).
+
+`new --round` also accepts a HEAD that moved after the round, as long as every
+path that moved is a declaration of this pull request. Any other movement is
+still a reason to run the round again.
+
+Against the pull request, G10 asks that every commitment of its plans have a
+row with its current fingerprint in a diff declaration that witnesses the pull
+request; among witnesses, the negative outcome wins. A row that names a pair
+that is not a commitment of this pull request fails. Without a diff witness,
+the gate notes that the follow-up was not evaluated and does not fail for it.
 
 ## Actors
 
@@ -187,7 +243,8 @@ info), `title`, `description`, `location` (full profile only), and:
   - `incorporated`: the finding changed the plan or the code. In the diff
     gate you MUST add `fix_verification` with type `diff_gate` or
     `specific_test` (R7); `pending_in_diff_gate` is not legal there. R7 fires
-    only in the diff gate, so plan and architecture both accept it. If the reviewer's remedy was wrong and you fixed it, record
+    only in the diff gate, so plan and architecture both accept it; a plan under residue/v0.5
+    cannot claim a verified fix (R14, see Plan follow-up). If the reviewer's remedy was wrong and you fixed it, record
     `remedy_adjustment`.
   - `debt_recorded`: valid, deferred; requires `debt_id` (schema).
   - `owner_decision`: valid, the owner changed scope, behavior or accepted
@@ -241,7 +298,16 @@ Either `items` or the express absence, never an empty field.
     `requires_human_attention: true`).
   - `execution_gap`: behavior execution could not arbitrate; add
     `gap_reason`. In Level A an execution gap blocks the merge until a
-    technical lead accepts it in writing (`lead_acceptance`, R5).
+    technical lead accepts it in writing (`lead_acceptance`, R5). The reasons:
+    `environment_not_reproducible`, `third_party_no_test_environment`,
+    `unobservable_before_release` (only the published release can show it,
+    such as the package or the action at the tag), `reviewer_confinement` (the
+    reviewer's confinement held and kept it from exercising something; a
+    violated confinement is not this), `commitment_unanswered` (see Plan
+    follow-up) and `other`. The third, fourth and fifth exist from
+    residue/v0.5, and from that version `other` has to say which gap it is: a
+    description of at least 10 characters besides whitespace, or in the
+    minimized profile its `description_hash` (R15).
 - Absence: `"declared_absence": true` plus `declaration`, minimum 30
   characters of concrete text. Generic markers (none, n/a, all resolved,
   ninguno, todo resuelto...) are rejected by R2. Its list is closed and covers
@@ -282,7 +348,8 @@ manual. "Count, do not estimate" applies to both.
 ## Minimized profile
 
 R9 strips the free text it covers: no titles, descriptions or locations in
-findings; no descriptions in items; evidence only as `hash`; and it rejects a
+findings; no descriptions in items (an `other` execution gap carries its
+`description_hash` instead, R15); evidence only as `hash`; and it rejects a
 `repository` that starts with `http`. Note the literal: that check does not
 catch `HTTPS://`, `ssh://`, `git://` or `git@host:repo`, all of which are clear
 locators that pass today.
@@ -310,4 +377,8 @@ shares the generator's family; R5 Level A execution gap without lead
 acceptance; R6 counts that do not add up; R7 incorporated without verified
 fix in the diff gate; R8 interpretive refutation without human attention;
 R9 text leaks in the minimized profile; R10 full profile without findings;
+R11 degraded reviewer without its `reviewer_correlation` item; R12 unverified
+hardening without its `reviewer_hardening_gap` item; R13 duplicated
+identifiers or references to an undeclared reviewer; R14 plan commitments and
+their follow-up; R15 an `other` execution gap that does not say which;
 `schema` shape errors (missing required fields, wrong enums, bad patterns).

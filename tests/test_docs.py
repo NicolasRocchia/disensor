@@ -666,6 +666,7 @@ def counted_realities() -> dict[str, int]:
         "shared": len(ordinal["form"]) + len(ordinal["ordinality"]),
         "vectors": sum(suites.values()),
         "last_rule": max(int(r[1:]) for r in reglas),
+        "last_check": max(implemented_checks()),
         **{f"suite_{k}": v for k, v in suites.items()},
     }
 
@@ -716,6 +717,18 @@ CLAIMS = [
     ("src/disensor/gate.py",
      r"Per artifact \(on top of R0 to R(\d+) of rules\.py\)",
      ("last_rule",)),
+    ("README.md",
+     r"the validator \(rules R0 to R(\d+)\), the CI gate \(checks G1 to G(\d+)\)",
+     ("last_rule", "last_check")),
+    ("README.es.md",
+     r"el validador \(reglas R0 a R(\d+)\), el gate de CI \(chequeos G1 a G(\d+)\)",
+     ("last_rule", "last_check")),
+    ("README.md", r"# schema \+ rules R0 to R(\d+)", ("last_rule",)),
+    ("README.es.md", r"# schema \+ reglas R0 a R(\d+)", ("last_rule",)),
+    ("README.md", r"Per artifact \(rules R0 to R(\d+)\)", ("last_rule",)),
+    ("README.es.md", r"Por artefacto \(reglas R0 a R(\d+)\)", ("last_rule",)),
+    ("src/disensor/GUIDE.md", r"its own checks, G1 to G(\d+):", ("last_check",)),
+    ("src/disensor/GUIDE.es.md", r"sus propios chequeos, G1 a G(\d+):", ("last_check",)),
 ]
 
 

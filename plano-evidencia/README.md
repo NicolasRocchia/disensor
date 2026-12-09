@@ -9,6 +9,8 @@ Verificado en este repo:
 - Verificacion cruzada del recibo (`npx tsx scripts/recibo.test.ts`): hash y firma HMAC coinciden con valores calculados por una implementacion independiente en Python.
 - Typecheck estricto (`npm run typecheck`).
 
+Lo que el port no hace a propósito: G10, el seguimiento de los planes. Compara la declaración de diff con los planes que agrega el mismo PR y necesita el rango de git, que la ingesta no tiene. De v0.5 cubre lo que se ve en una sola declaración: R14 y R15.
+
 No verificado todavia (se estrena con `wrangler dev`): el handler HTTP contra D1 real, el flujo de tokens y el conflicto 409. Es deliberado: el nucleo con riesgo de divergencia esta blindado por vectores; el pegamento HTTP se prueba contra la plataforma real, no contra un mock que mentiria.
 
 ## Contrato de la API
