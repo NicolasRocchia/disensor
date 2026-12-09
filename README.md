@@ -27,9 +27,14 @@ passes, and human sampling is the only thing that catches it.
 
 ## Quick start
 
-One path, from nothing to the report. It needs a git repository with a branch
-to review and a second assistant on this machine: the example registers Codex,
-and `disensor reviewer suggest` lists what yours has.
+The usual path goes through your coding agent: a few steps are yours, once,
+and after that the agent closes each change. It needs a git repository with a
+branch to review and a second assistant on this machine to act as the
+reviewer: the example registers Codex, and `disensor reviewer suggest` lists
+what yours has. With a single assistant there is a declarable degraded mode,
+in [The orchestrated round](#the-orchestrated-round).
+
+What is yours, once:
 
 ```bash
 pip install disensor
@@ -37,9 +42,36 @@ disensor init --no-workflow          # config, CLAUDE.md and skill; nothing unde
 git add .claude .gitignore CLAUDE.md disensor.config.json && git commit -m disensor-init
 
 disensor reviewer add codex --model <model> --yes   # once per machine, with a model your account runs
-disensor reviewer login codex        # once: the isolated home of the reviewer signs in
+disensor reviewer login codex        # once per machine: the isolated home of the reviewer signs in
 disensor reviewer consent codex      # once per repository, as its owner: the material may leave the machine
+```
 
+Then, when a change is ready, ask your agent to close it. Claude Code learns
+when and how from the instruction and the skill that `init` wrote; any other
+agent gets the same runbook from `disensor guide`. The runbook has the agent
+run the round, check every finding against the code, run the round again if it
+changed anything, fill the declaration until `disensor validate` accepts it,
+commit it apart from the code and get the local gate green, which writes the
+report. It also tells the agent to stop and ask you when a risk needs an owner,
+when a finding stays escalated, when a reviewer needs your approval, when the
+consent is missing or when the tree changed during the round, and never to give
+the consent itself. Then open the report:
+
+```bash
+disensor report --open
+```
+
+It opens in the browser, with what the round left open first and the coverage
+in grey. What stays yours is the pull request: its body tells the whole event,
+and you are the human arbiter who reads it. This repository carries its own
+declarations, so `disensor report --open` on a clone of it shows a real report,
+and [disensor.dev/demo](https://disensor.dev/demo/) walks through a finished
+round without installing anything.
+
+<details>
+<summary>What the agent runs, if you would rather drive it yourself</summary>
+
+```bash
 disensor round --gate diff --generator-family anthropic --generator-model <your-model> --base main --head HEAD --result ../result.json
 disensor new --gate diff --level B --round ../result.json
 # fill in what the template left as FILL_IN; `disensor guide` says how
@@ -51,13 +83,10 @@ disensor report --open
 
 The two commits are part of the path: the round reviews commits and asks for a
 clean tree, and the gate reads the declaration from a commit, not from the
-working tree. The last command opens the residue report in the browser, with
-what the round left open first and the coverage in grey. Driving the round by
-hand, the hashes and the rest of the commands are in
-[Command reference](#command-reference). This repository carries its own
-declarations, so `disensor report --open` on a clone of it shows a real report,
-and [disensor.dev/demo](https://disensor.dev/demo/) walks through a finished
-round without installing anything.
+working tree. The manual round, the hashes and the rest of the commands are in
+[Command reference](#command-reference).
+
+</details>
 
 Three things here can be checked instead of believed. This repository goes
 through its own gate: its pull requests carry their declarations under
@@ -282,10 +311,13 @@ travels with the code, in a versioned file), the event-close section in
 `CLAUDE.md`, the Claude Code skill with the event runbook
 (`.claude/skills/disensor/SKILL.md`, loaded on demand at the close of each
 round) and the gate workflow; whatever already exists is respected and reported.
-The principle is that after `pip install disensor` and `disensor init` the user
-touches nothing by hand: Claude knows when (CLAUDE.md) and how (the skill), any
-other agent gets the same from `disensor guide`, which prints that runbook and
-the filling guide, and CI enforces the result.
+The principle is that after `pip install disensor`, `disensor init` and the
+once-only steps that are the owner's (approving the reviewer, its login when it
+has one, the consent), the round and the declaration are the agent's: Claude
+knows when (CLAUDE.md) and how (the skill), any other agent gets the same from
+`disensor guide`, which prints that runbook and the filling guide, and CI
+enforces the result. You come back where a decision is yours, such as accepting
+a risk, and at the pull request.
 Resulting config:
 
 ```json

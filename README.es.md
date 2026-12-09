@@ -17,7 +17,9 @@ El límite, dicho una vez: la máquina mira la forma y la coherencia del registr
 
 ## Uso rápido
 
-Un solo camino, desde cero hasta el informe. Hace falta un repositorio git con una rama para revisar y un segundo asistente en esta máquina: el ejemplo registra Codex, y `disensor reviewer suggest` lista lo que tiene la tuya.
+El camino habitual pasa por tu agente de código: unos pocos pasos son tuyos, una sola vez, y después el agente cierra cada cambio. Hace falta un repositorio git con una rama para revisar y un segundo asistente en esta máquina que haga de revisor: el ejemplo registra Codex, y `disensor reviewer suggest` lista lo que tiene la tuya. Con un solo asistente hay un modo degradado declarable, en [La ronda orquestada](#la-ronda-orquestada).
+
+Lo tuyo, una sola vez:
 
 ```bash
 pip install disensor
@@ -25,9 +27,22 @@ disensor init --no-workflow          # config, CLAUDE.md y skill; nada en .githu
 git add .claude .gitignore CLAUDE.md disensor.config.json && git commit -m disensor-init
 
 disensor reviewer add codex --model <model> --yes   # una vez por máquina, con un modelo que tu cuenta corra
-disensor reviewer login codex        # una vez: el home aislado del revisor inicia sesión
+disensor reviewer login codex        # una vez por máquina: el home aislado del revisor inicia sesión
 disensor reviewer consent codex      # una vez por repositorio, como su dueño: el material puede salir de la máquina
+```
 
+Después, cuando un cambio está listo, pedile a tu agente que lo cierre. Claude Code sabe cuándo y cómo por la instrucción y la skill que escribió `init`; cualquier otro agente recibe el mismo runbook de `disensor guide`. El runbook le indica al agente que corra la ronda, verifique cada hallazgo contra el código, vuelva a correrla si cambió algo, llene la declaración hasta que `disensor validate` la acepte, la commitee aparte del código y deje el gate local en verde, que escribe el informe. También le indica que frene y te pregunte cuando un riesgo necesita dueño, cuando un hallazgo queda escalado, cuando un revisor necesita tu aprobación, cuando falta el consentimiento o cuando el árbol cambió durante la ronda, y que nunca dé el consentimiento él mismo. Después abrí el informe:
+
+```bash
+disensor report --open
+```
+
+Se abre en el navegador, con lo que la ronda dejó abierto primero y la cobertura en gris. Lo que sigue siendo tuyo es el pull request: su cuerpo cuenta el evento entero, y vos sos el árbitro humano que lo lee. Este repositorio lleva sus propias declaraciones, así que `disensor report --open` sobre un clon muestra un informe real, y [disensor.dev/demo](https://disensor.dev/demo/) recorre una ronda terminada sin instalar nada.
+
+<details>
+<summary>Lo que corre el agente, si preferís manejarlo vos</summary>
+
+```bash
 disensor round --gate diff --generator-family anthropic --generator-model <your-model> --base main --head HEAD --result ../result.json
 disensor new --gate diff --level B --round ../result.json
 # completá lo que la plantilla dejó en FILL_IN; `disensor guide` dice cómo
@@ -37,7 +52,9 @@ disensor gate --no-comment --base main --head HEAD   # lo que va a correr CI; en
 disensor report --open
 ```
 
-Los dos commits son parte del camino: la ronda revisa commits y pide árbol limpio, y el gate lee la declaración desde un commit, no desde el árbol de trabajo. El último comando abre el informe de residuo en el navegador, con lo que la ronda dejó abierto primero y la cobertura en gris. La ronda a mano, los hashes y el resto de los comandos están en [Referencia de comandos](#referencia-de-comandos). Este repositorio lleva sus propias declaraciones, así que `disensor report --open` sobre un clon muestra un informe real, y [disensor.dev/demo](https://disensor.dev/demo/) recorre una ronda terminada sin instalar nada.
+Los dos commits son parte del camino: la ronda revisa commits y pide árbol limpio, y el gate lee la declaración desde un commit, no desde el árbol de trabajo. La ronda a mano, los hashes y el resto de los comandos están en [Referencia de comandos](#referencia-de-comandos).
+
+</details>
 
 Tres cosas de acá se pueden comprobar en vez de creer. Este repositorio pasa por su propio gate: sus pull requests llevan sus declaraciones en [`.residue/`](https://github.com/NicolasRocchia/disensor/tree/main/.residue), y el [CI](https://github.com/NicolasRocchia/disensor/blob/main/.github/workflows/disensor.yml) corre esta Action sobre ellos. Un lector externo clonó el tag v0.9.4 y corrió las dos implementaciones en frío, 89 vectores y 28 casos de ordinalidad con cero divergencias ([mensaje del 31 de agosto de 2026 en la lista public-agent-conformance del W3C](https://lists.w3.org/Archives/Public/public-agent-conformance/2026Aug/0006.html)); es la corrida de un lector, no un aval del grupo. Y el método está publicado con DOI, [10.5281/zenodo.21633495](https://doi.org/10.5281/zenodo.21633495).
 
@@ -212,7 +229,7 @@ Recién cuando quieras que **haga cumplir**, corré `disensor init` completo (qu
 
 Los subcomandos y flags de la v0.1 en español (`nuevo`, `validar`, `--compuerta`, `--nivel`, `--directorio`, `--sin-comentario`) siguen funcionando como alias.
 
-`disensor init` escribe, en forma idempotente, el `disensor.config.json` (el nivel viaja con el código, en un archivo versionado), la sección de cierre de evento en `CLAUDE.md`, la skill de Claude Code con el runbook del evento (`.claude/skills/disensor/SKILL.md`, cargada a demanda al cerrar cada ronda) y el workflow del gate; lo que ya existe se respeta y se informa. El principio es que después de `pip install disensor` y `disensor init` el usuario no toque nada a mano: Claude sabe cuándo (CLAUDE.md) y cómo (la skill), cualquier otro agente recibe lo mismo de `disensor guide`, que imprime ese runbook y la guía de llenado, y el CI hace cumplir el resultado. Config resultante:
+`disensor init` escribe, en forma idempotente, el `disensor.config.json` (el nivel viaja con el código, en un archivo versionado), la sección de cierre de evento en `CLAUDE.md`, la skill de Claude Code con el runbook del evento (`.claude/skills/disensor/SKILL.md`, cargada a demanda al cerrar cada ronda) y el workflow del gate; lo que ya existe se respeta y se informa. El principio es que después de `pip install disensor`, `disensor init` y los pasos que son del dueño una sola vez (aprobar el revisor, su login cuando lo tiene, el consentimiento), la ronda y la declaración sean del agente: Claude sabe cuándo (CLAUDE.md) y cómo (la skill), cualquier otro agente recibe lo mismo de `disensor guide`, que imprime ese runbook y la guía de llenado, y el CI hace cumplir el resultado. Volvés a aparecer donde una decisión es tuya, como aceptar un riesgo, y en el pull request. Config resultante:
 
 ```json
 {
