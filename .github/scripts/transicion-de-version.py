@@ -42,18 +42,27 @@ def judge(old: str, new: str, output: str, code: int) -> list[str]:
     return problems
 
 
+def verdict(old: str, new: str, outcome: str, output: str, code: int) -> list[str]:
+    if old == new:
+        return [] if outcome == "success" else [f"la Action terminó en {outcome} en un PR que no cambia la versión"]
+    return judge(old, new, output, code)
+
+
 def main(argv: list[str]) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
-    old, new, path, code = argv
-    with open(path, encoding="utf-8", errors="replace") as f:
-        output = f.read()
-    print(output)
-    problems = judge(old, new, output, int(code))
+    old, new, outcome, path, code = argv
+    output = ""
+    if old != new:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            output = f.read()
+        print(output)
+    problems = verdict(old, new, outcome, output, int(code))
     if problems:
         for p in problems:
             print(f"::error::{p}")
         return 1
-    print(f"El gate de este árbol rechaza solo la transición de {old} a {new}.")
+    if old != new:
+        print(f"El gate de este árbol rechaza solo la transición de {old} a {new}.")
     return 0
 
 

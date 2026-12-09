@@ -65,13 +65,31 @@ def test_g1_without_the_transition_that_explains_it_fails():
     assert any("sin ningún G9" in p for p in problems)
 
 
+def run_script(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, "-I", str(SCRIPT), *args],
+                          capture_output=True, text=True, encoding="utf-8")
+
+
 @pytest.mark.parametrize("code, expected", [(0, 0), (6, 1), (2, 1)])
 def test_only_a_verdict_is_judged(tmp_path, code, expected):
     salida = tmp_path / "gate.txt"
     salida.write_text("[gate] FAILED: unexpected error, no verdict\n", encoding="utf-8")
-    r = subprocess.run([sys.executable, "-I", str(SCRIPT), SUPERSEDED, CURRENT, str(salida), str(code)],
-                       capture_output=True, text=True, encoding="utf-8")
+    r = run_script(SUPERSEDED, CURRENT, "failure", str(salida), str(code))
     assert r.returncode == expected, r.stdout
+
+
+@pytest.mark.parametrize("outcome, expected", [("success", 0), ("failure", 1), ("skipped", 1)])
+def test_without_a_change_of_version_the_job_keeps_the_verdict_of_the_action(tmp_path, outcome, expected):
+    r = run_script(CURRENT, CURRENT, outcome, str(tmp_path / "no-existe.txt"), "0")
+    assert r.returncode == expected, r.stdout
+    assert transicion.verdict(CURRENT, CURRENT, outcome, "", 0) == ([] if expected == 0 else [
+        f"la Action terminó en {outcome} en un PR que no cambia la versión"])
+
+
+def test_with_a_change_of_version_the_outcome_of_the_action_does_not_decide(superseded_output):
+    output, code = superseded_output
+    assert transicion.verdict(SUPERSEDED, CURRENT, "failure", output, code) == []
+    assert transicion.verdict(SUPERSEDED, CURRENT, "success", output, 6) != []
 
 
 def test_exit_1_without_the_list_of_rejections_fails():
@@ -89,3 +107,7 @@ def test_the_workflow_reads_current_and_the_venv_the_action_builds():
     assert "${{ runner.temp }}/disensor-venv/${{ runner.os == 'Windows' && 'Scripts/python.exe' || 'bin/python' }}" in ci
     assert "BIN: ${{ runner.os == 'Windows' && 'Scripts/python.exe' || 'bin/python' }}" in action
     assert ".github/scripts/transicion-de-version.py" in ci
+    assert "continue-on-error: ${{" not in ci
+    assert "        continue-on-error: true\n        with:\n          python-version: ${{ matrix.python-version }}" in ci
+    assert "OUTCOME: ${{ steps.gate.outcome }}" in ci
+    assert '"$FROM" "$TO" "$OUTCOME" "$OUTPUT" "$code"' in ci
