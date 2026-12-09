@@ -808,10 +808,11 @@
             "environment_not_reproducible",
             "third_party_no_test_environment",
             "unobservable_before_release",
+            "reviewer_confinement",
             "other",
             "commitment_unanswered"
           ],
-          "description": "Required if class = execution_gap. other, from v0.5, says which gap it is: a description in the full profile, its description_hash in the minimized one (rule R15). unobservable_before_release, from v0.5: what can only be observed once the release exists, such as the published package, the action at the tag or the workflow that runs on the tag. commitment_unanswered, from v0.5: commitments of a plan the diff round did not answer, named in plan_origin; why, is the cause of their rows in plan_followups."
+          "description": "Required if class = execution_gap. other, from v0.5, says which gap it is: a description in the full profile, its description_hash in the minimized one (rule R15). unobservable_before_release, from v0.5: what can only be observed once the release exists, such as the published package, the action at the tag or the workflow that runs on the tag. reviewer_confinement, from v0.5: the reviewer's confinement held and kept it from exercising something, such as a test runner that writes temporary files. A confinement that was violated is not this gap. commitment_unanswered, from v0.5: commitments of a plan the diff round did not answer, named in plan_origin; why, is the cause of their rows in plan_followups."
         },
         "lead_acceptance": {
           "type": "object",

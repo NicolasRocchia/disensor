@@ -78,6 +78,7 @@
     "r15_minimized_other_gap_without_hash",
     "r15_description_hash_on_another_reason",
     "schema_description_hash_short",
+    "valid_gap_reviewer_confinement",
     "valid_gap_unobservable_before_release"
   ]
 }

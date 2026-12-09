@@ -336,6 +336,11 @@ def cases() -> list[tuple[str, dict, bool, set[str]]]:
         out.extend(_other_gap_cases(diff, mini))
         m = copy.deepcopy(diff)
         m["residue"]["items"].append({"id": "r4", "class": "execution_gap", "requires_human_attention": True,
+                                      "gap_reason": "reviewer_confinement",
+                                      "description": "El revisor no corrio la suite: su confinamiento no admite los temporales del runner."})
+        out.append(("valid_gap_reviewer_confinement", m, True, set()))
+        m = copy.deepcopy(diff)
+        m["residue"]["items"].append({"id": "r4", "class": "execution_gap", "requires_human_attention": True,
                                       "gap_reason": "unobservable_before_release",
                                       "description": "El wheel publicado y la pagina del indice recien existen con el tag."})
         out.append(("valid_gap_unobservable_before_release", m, True, set()))
