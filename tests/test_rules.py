@@ -1,4 +1,4 @@
-"""Tests of rules R0 to R13 and of the gate checks.
+"""Tests of rules R0 to R15 and of the gate checks.
 
 The positives are the spec examples. The negatives are mutations of those
 examples: each rule has to reject exactly what it promises to reject.
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from disensor.gate import DEFAULT_CONFIG, GateFailure, merge_config, validate_config_shape
-from disensor.rules import load_schema, validate_artifact
+from disensor.rules import CURRENT, load_schema, validate_artifact
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "spec" / "examples"
@@ -203,7 +203,7 @@ def test_full_profile_still_demands_the_list_exists(schema, diff):
 def test_v01_artifact_gets_migration_hint(schema):
     old = {"esquema": "residuo/v0.1", "perfil": "completo"}
     errors = validate_artifact(old, schema)
-    assert len(errors) == 1 and "residue/v0.4" in errors[0] and "glossary" in errors[0]
+    assert len(errors) == 1 and CURRENT in errors[0] and "glossary" in errors[0]
 
 
 def test_config_merges_with_default():

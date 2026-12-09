@@ -212,7 +212,7 @@ field-by-field guide is `disensor guide`.
 
 - `spec/residue.schema.json`: the artifact schema (JSON Schema 2020-12), version residue/v0.4. Superseded versions keep their own frozen resource next to it.
 - `spec/examples/`: three example artifacts, including a real anonymised event and the minimized profile with no free text.
-- `src/disensor/`: Python package with the validator (rules R0 to R13), the CI gate (checks G1 to G9), the PR comment rendering, the HTML residue report (`report`), artifact and repository scaffolding (`init`), and the packaged filling guide (`GUIDE.md`).
+- `src/disensor/`: Python package with the validator (rules R0 to R15), the CI gate (checks G1 to G10), the PR comment rendering, the HTML residue report (`report`), artifact and repository scaffolding (`init`), and the packaged filling guide (`GUIDE.md`).
 - `action.yml`: composite GitHub Action, ready to use.
 - `docs/integracion-claude-code.md` (Spanish only): how the real flow (Claude Code plus a reviewer from another family) emits the artifact at the close of each event.
 - `docs/antecedentes.md` (Spanish only): where the method sits relative to the literature (residual doubt and defeaters, design rationale and its capture bottleneck, multi-agent adversarial review, governance runtimes, supply chain provenance), with the verification status of each reference.
@@ -236,7 +236,7 @@ disensor new --gate diff --level B --round ../result.json   # declaration from t
 disensor prompt --gate diff            # the adversarial brief, to hand to a reviewer from another family
 disensor pack --gate diff --base main --head HEAD          # the full package, if you drive the round yourself
 disensor new --gate diff --level B     # template prefilled in .residue/
-disensor validate .residue/<id>.json   # schema + rules R0 to R13
+disensor validate .residue/<id>.json   # schema + rules R0 to R15
 disensor gate --no-comment --base main --head HEAD   # what CI will run, locally; green writes the report
 disensor report --open                 # the residue report, in the system browser
 
@@ -587,7 +587,7 @@ disensor report --since 2026-09-01 --out /tmp/residuo.html   # recent ones only,
 
 ## What the gate enforces
 
-Per artifact (rules R0 to R13): coherence between findings and residue, counts
+Per artifact (rules R0 to R15): coherence between findings and residue, counts
 that add up, family decorrelation between generator and reviewer, mandatory
 material evidence in verifiable refutations (`text`, `link` or `hash`) against a
 verifiable target (`verification.against` other than `none`), mandatory human
@@ -598,7 +598,9 @@ also cover the coherence between declared independence and the families and
 models the declaration names (R4), the minimums of the degraded mode per level
 (R11) and its per-reviewer correlation residue (R12), and from this version the
 integrity of local identifiers: unique, and every reference to a reviewer
-resolves against the declared ones (R13).
+resolves against the declared ones (R13). From residue/v0.5 they also cover
+the commitments of a plan and the follow-up a diff declaration records of them
+(R14), and an `other` execution gap, which has to say which one it is (R15).
 
 Per artifact, against the PR: level equal to the repository's declared one (G2),
 Level A blocked while governance is not validated (G3), reviewer confinement
@@ -612,7 +614,8 @@ Per PR:
 - **G6, coverage**: every changed path is covered by a declaration whose gate the scope policy accepts for that path, and which **qualifies** for it, meaning the path did not change between the reviewed commit and the head. A stale declaration covers nothing.
 - **G7, integration witness**: some declaration saw the complete final tree. Path-by-path coverage is not enough: two side branches reviewed separately and later merged cover every path between them while nobody reviewed the integration. The witness has to have seen every path the scope policy demands a review for; a later change to a path the policy exempts does not unseat it.
 - **G8, evidence is append-only**: a PR cannot modify, delete or rename declarations that were already there, nor reuse an existing `event_id`.
-- **G9, new declarations state the current version**: a declaration the PR adds has to declare `residue/v0.4`. Superseded versions are still read so that history is not rewritten; that readability is not a permit to keep emitting under the weaker rules. The evidence plane applies the same criterion at ingestion.
+- **G9, new declarations state the current version**: a declaration the PR adds has to declare `residue/v0.5`. Superseded versions are still read so that history is not rewritten; that readability is not a permit to keep emitting under the weaker rules. The evidence plane applies the same criterion at ingestion.
+- **G10, plan follow-up**: from residue/v0.5, every commitment of a plan the PR declares (an `incorporated` finding of a full-profile plan that did not close in the plan itself) has a row with its current fingerprint in the `plan_followups` of a diff declaration that witnesses the PR, and every row names a commitment of this PR. Among witnesses, the negative outcome wins. Without a diff witness, the follow-up is noted as not evaluated. A PR that declares no plan pays nothing for it: no rows and no failures. It needs the git range, so the evidence plane, which validates one declaration at a time, does not apply it.
 
 The gate **fails closed**: if it cannot resolve the PR range, it does not go
 green. A compliance control that cannot decide does not approve.
@@ -854,12 +857,12 @@ can merge.
 
 ## Conformance between implementations
 
-`spec/vectors/` holds the conformance vectors, one suite per schema version: 11 artifacts for v0.2, 35 for v0.3 and 43 for v0.4, each with its expected
+`spec/vectors/` holds the conformance vectors, one suite per schema version: 11 artifacts for v0.2, 35 for v0.3, 43 for v0.4 and 79 for v0.5, each with its expected
 verdict (valid or not, and the rule labels that must fire). Every validator
 implementation has to pass them identically: the Python reference runs them in
 its suite (`tests/test_vectors.py`) and the TypeScript port of the evidence
 plane runs them with `npm run conformidad`. Labels are compared, not messages.
-The vectors are regenerated with `python -m disensor.vectors <directory>`. The generator produces the current schema version and refuses to write over a suite that declares another one: overwriting a historical suite would erase the only negative coverage those rules have. The runner fails if a known version has no vectors declaring it, because otherwise a version can be claimed as supported without anything checking it, which is exactly how v0.2 got here. `spec/version_ordinality.json` carries the other shared vectors: the form of a schema identifier and which rules reach which declaration, both verified by both implementations. In total, conformance runs 89 vectors across three suites plus 28 shared cases.
+The vectors are regenerated with `python -m disensor.vectors <directory>`. The generator produces the current schema version and refuses to write over a suite that declares another one: overwriting a historical suite would erase the only negative coverage those rules have. The runner fails if a known version has no vectors declaring it, because otherwise a version can be claimed as supported without anything checking it, which is exactly how v0.2 got here. `spec/version_ordinality.json` carries the other shared vectors: the form of a schema identifier and which rules reach which declaration, both verified by both implementations. In total, conformance runs 168 vectors across four suites plus 28 shared cases.
 
 Each vector is validated under the schema of the version it declares. The
 TypeScript port implements the rules of **v0.2, v0.3 and v0.4**, so the
@@ -895,6 +898,7 @@ terminology you will find there:
 | lead_acceptance | aceptación de referente |
 | declared_absence / declaration | ausencia declarada / declaración |
 | metrics: counts, valid, false_positives | métricas: conteos, válidos, falsos positivos |
+| commitment, plan_followups, plan_origin | compromiso, seguimiento del plan, compromiso de origen |
 
 Migrating from v0.1: rename `.residuo/` to `.residue/`, the config keys
 (`nivel_criticidad` to `criticality_level`, `nivel_A_habilitado` to
@@ -968,6 +972,29 @@ be undone.
 **One rollout detail**: a 0.9 CLI emits v0.4, and a gate still pinned to an
 older release does not know that version. `disensor init --upgrade` moves the
 pin, or says so before you generate a declaration your own CI would reject.
+
+## Schema migration: residue/v0.4 to residue/v0.5
+
+Historical declarations do not change: a v0.4 declaration keeps validating
+under its own rules, and a v0.4 plan leaves no commitments. What changes is
+what a NEW declaration has to say.
+
+| What v0.5 adds | Why |
+|---|---|
+| A plan's `incorporated` finding is a commitment (R14) | A plan cannot verify a fix that has not been written, so `diff_gate` and `specific_test` fail there, and in the full profile the finding needs a `description`: without text there is nothing for the diff round to answer. |
+| `fix_verification.type: closed_in_plan` | The fix closed within the plan itself, with a `reference` that says where. Only in a plan, and only on an `incorporated` finding. |
+| `plan_followups`, `plan_origin` and `gap_reason: commitment_unanswered` | The diff declaration of the same pull request says what became of each commitment: confirmed, carried into a finding, or unanswered with its cause. G10 checks it against the plans of the pull request. Reviewing the plan stays optional: a pull request that declares no plan has no rows to write. |
+| `gap_reason: unobservable_before_release` and `reviewer_confinement` | Two causes that used to fall into `other`: what only the published release can show, and a reviewer confinement that held and kept something from running. |
+| An `other` execution gap says which one it is (R15) | A description of at least 10 characters besides whitespace in the full profile, and its `description_hash` in the minimized one, which admits no text. Promised in message 2026Sep/0002 of public-agent-conformance@w3.org. |
+
+**How to migrate**: nothing, for what is already written. `disensor new` emits
+v0.5, and `new --round` preloads the follow-up of the plans from the round.
+
+**One rollout detail**: a CLI that emits v0.5 needs a gate that knows it, and
+the round result moves to `round-result/v7`, which an older disensor does not
+read. A v4 to v6 result is still read, and the commitments it could not carry
+are preloaded as `not_delivered`. `disensor init --upgrade` moves the pin of
+the gate.
 
 ## Migrating from v0.3 to v0.4 (package versions)
 

@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from disensor.cli import build_parser
-from disensor.template import ROUND_RESULT_VERSION, RoundMismatch, from_round
+from disensor.template import ROUND_RESULT_ORDINAL, ROUND_RESULT_VERSION, RoundMismatch, from_round
 
 
 def git(repo: Path, *args: str) -> str:
@@ -200,7 +200,7 @@ def test_the_observed_data_travels_in_the_extension_space(repo: Path, informe: P
     a = from_round(resultado_de(repo, informe), "diff", "B", "full", repo)
     ext = a["extensions"]["dev.disensor.round"]
     assert set(ext) == {"result_version", "pack_hash", "report_hash"}
-    assert ext["result_version"] == 6
+    assert ext["result_version"] == ROUND_RESULT_ORDINAL
     assert ext["pack_hash"].startswith("sha256:")
     assert ext["report_hash"].startswith("sha256:")
 
@@ -254,7 +254,7 @@ def test_an_inline_diff_round_carries_its_material_hash(repo: Path, informe: Pat
     extension, para que un tercero compare el diff que regenera (#152)."""
     r = resultado_de(repo, informe, hashes={"material_hash": "sha256:" + "d" * 64})
     ext = from_round(r, "diff", "B", "full", repo)["extensions"]["dev.disensor.round"]
-    assert ext["result_version"] == 6
+    assert ext["result_version"] == ROUND_RESULT_ORDINAL
     assert ext["material_hash"] == "sha256:" + "d" * 64
 
 
@@ -678,3 +678,226 @@ def test_the_minimized_profile_admits_the_rounds_because_they_carry_no_commit(re
     assert validate_artifact(ejemplo) == []
     ejemplo["extensions"]["dev.disensor.rounds"]["results"][0]["head_oid"] = primera["anchors"]["head_oid"]
     assert validate_artifact(ejemplo), "un OID de git en la extension minimizada tendria que invalidar"
+
+
+PLAN_DEL_PR = Path(__file__).resolve().parents[1] / "spec" / "examples" / "example_1_plan_gate.json"
+
+
+def _commit(repo: Path, mensaje: str) -> str:
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", mensaje)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def _declarar_plan(repo: Path, plan: dict | None = None) -> tuple[dict, str]:
+    plan = plan or json.loads(PLAN_DEL_PR.read_text(encoding="utf-8"))
+    relativa = f".residue/{plan['event']['event_id']}.json"
+    (repo / ".residue").mkdir(exist_ok=True)
+    (repo / relativa).write_text(json.dumps(plan), encoding="utf-8")
+    return plan, relativa
+
+
+def _resultado_del_pr(repo: Path, informe: Path, base: str, entregados=(), **cambios) -> dict:
+    r = resultado_de(repo, informe, **cambios)
+    r["anchors"].update(merge_base_oid=base, target_tip_oid=base)
+    r["observed"].update(evidence_directory=".residue", commitment_diagnostics=[],
+                         commitments=[c.anchor() for c in entregados])
+    return r
+
+
+@pytest.fixture()
+def pr(repo: Path) -> str:
+    base = git(repo, "rev-parse", "HEAD")
+    git(repo, "checkout", "-q", "-b", "trabajo")
+    return base
+
+
+def _seguimiento(a: dict) -> list[tuple[str, str]]:
+    return [(f["finding"], f["cause"]) for f in a.get("plan_followups", []) if f["outcome"] == "unanswered"]
+
+
+def _items_de_compromisos(a: dict) -> list[dict]:
+    return [i for i in a.get("residue", {}).get("items", []) if i.get("gap_reason") == "commitment_unanswered"]
+
+
+def test_the_commitments_the_round_received_are_preloaded_as_unanswered(repo: Path, informe: Path, pr: str):
+    from disensor.commitments import commitments_of
+
+    plan, relativa = _declarar_plan(repo)
+    (repo / "b.py").write_text("y = 2\n", encoding="utf-8")
+    _commit(repo, "plan y codigo")
+    entregados, _ = commitments_of(plan, relativa)
+    a = from_round(_resultado_del_pr(repo, informe, pr, entregados), "diff", "B", "full", repo)
+
+    assert _seguimiento(a) == [("h1", "not_answered"), ("h2", "not_answered"),
+                               ("h3", "not_answered"), ("h4", "not_answered")]
+    assert [f["commitment_hash"] for f in a["plan_followups"]] == [c.commitment_hash for c in entregados]
+    item, = _items_de_compromisos(a)
+    assert item["class"] == "execution_gap" and item["requires_human_attention"] is True
+    assert item["plan_origin"] == [{"plan_event": plan["event"]["event_id"], "finding": f"h{n}"} for n in (1, 2, 3, 4)]
+    assert item["description"].startswith("FILL_IN")
+    assert list(a).index("plan_followups") == list(a).index("residue") + 1
+
+
+def test_a_plan_declared_after_the_round_moves_head_and_its_commitments_were_not_delivered(
+    repo: Path, informe: Path, pr: str,
+):
+    from disensor.template import FILL_COMMITMENTS
+
+    (repo / "b.py").write_text("y = 2\n", encoding="utf-8")
+    revisado = _commit(repo, "codigo")
+    r = _resultado_del_pr(repo, informe, pr)
+    _declarar_plan(repo)
+    _commit(repo, "plan tardio")
+
+    a = from_round(r, "diff", "B", "full", repo)
+    assert a["event"]["head_commit"] == revisado
+    assert _seguimiento(a) == [(f"h{n}", "not_delivered") for n in (1, 2, 3, 4)]
+    item, = _items_de_compromisos(a)
+    assert item["description"] == FILL_COMMITMENTS["not_delivered"]
+
+
+def test_a_commitment_edited_after_the_round_is_not_the_one_it_received(repo: Path, informe: Path, pr: str):
+    from disensor.commitments import commitments_of
+
+    plan, relativa = _declarar_plan(repo)
+    _commit(repo, "plan")
+    entregados, _ = commitments_of(plan, relativa)
+    r = _resultado_del_pr(repo, informe, pr, entregados)
+    plan["findings"][0]["description"] += " Y algo mas."
+    _declarar_plan(repo, plan)
+    _commit(repo, "plan corregido")
+
+    a = from_round(r, "diff", "B", "full", repo)
+    assert _seguimiento(a) == [("h1", "changed_after_round"), ("h2", "not_answered"),
+                               ("h3", "not_answered"), ("h4", "not_answered")]
+    assert [len(i["plan_origin"]) for i in _items_de_compromisos(a)] == [3, 1]
+
+
+@pytest.mark.parametrize("ruta, contenido", [
+    ("c.py", "z = 3\n"),
+    (".residue/notas.json", '{"no": "es una declaracion"}'),
+    (".residue/sub/plan.json", PLAN_DEL_PR.read_text(encoding="utf-8")),
+])
+def test_head_moved_by_anything_but_a_declaration_of_the_pull_request_is_refused(
+    repo: Path, informe: Path, pr: str, ruta: str, contenido: str,
+):
+    (repo / "b.py").write_text("y = 2\n", encoding="utf-8")
+    _commit(repo, "codigo")
+    r = _resultado_del_pr(repo, informe, pr)
+    (repo / ruta).parent.mkdir(parents=True, exist_ok=True)
+    (repo / ruta).write_text(contenido, encoding="utf-8")
+    _commit(repo, "despues de la ronda")
+    with pytest.raises(RoundMismatch, match=f"{ruta} is not a declaration of this pull request"):
+        from_round(r, "diff", "B", "full", repo)
+
+
+def test_a_declaration_that_was_already_on_the_target_does_not_move_head_quietly(
+    repo: Path, informe: Path,
+):
+    _declarar_plan(repo)
+    base = _commit(repo, "plan en main")
+    git(repo, "checkout", "-q", "-b", "trabajo")
+    (repo / "b.py").write_text("y = 2\n", encoding="utf-8")
+    _commit(repo, "codigo")
+    r = _resultado_del_pr(repo, informe, base)
+    plan = json.loads(PLAN_DEL_PR.read_text(encoding="utf-8"))
+    plan["findings"][0]["description"] += " Editado en el PR."
+    _declarar_plan(repo, plan)
+    _commit(repo, "edita una declaracion ajena")
+    with pytest.raises(RoundMismatch, match="is not a declaration of this pull request"):
+        from_round(r, "diff", "B", "full", repo)
+
+
+def test_an_earlier_result_delivered_no_commitment(repo: Path, informe: Path, pr: str):
+    _declarar_plan(repo)
+    _commit(repo, "plan")
+    r = _resultado_del_pr(repo, informe, pr, result_version="disensor/round-result/v6")
+    for clave in ("evidence_directory", "commitments", "commitment_diagnostics"):
+        del r["observed"][clave]
+    a = from_round(r, "diff", "B", "full", repo, directory=".residue")
+    assert _seguimiento(a) == [(f"h{n}", "not_delivered") for n in (1, 2, 3, 4)]
+
+
+def test_the_minimized_profile_preloads_no_text_it_does_not_admit(repo: Path, informe: Path, pr: str):
+    from disensor.commitments import commitments_of
+
+    plan, relativa = _declarar_plan(repo)
+    _commit(repo, "plan")
+    entregados, _ = commitments_of(plan, relativa)
+    r = _resultado_del_pr(repo, informe, pr, entregados[:2])
+    a = from_round(r, "diff", "B", "minimized", repo)
+    recibidos, tardios = _items_de_compromisos(a)
+    assert recibidos["description"].startswith("FILL_IN") and "minimized profile does not admit" in recibidos["description"]
+    assert "description" not in tardios
+
+
+def test_without_plans_in_the_pull_request_nothing_is_preloaded(repo: Path, informe: Path, pr: str):
+    (repo / "b.py").write_text("y = 2\n", encoding="utf-8")
+    _commit(repo, "codigo")
+    a = from_round(_resultado_del_pr(repo, informe, pr), "diff", "B", "full", repo)
+    assert "plan_followups" not in a
+    assert _items_de_compromisos(a) == []
+
+
+def test_a_plan_that_does_not_validate_at_head_is_said(repo: Path, informe: Path, pr: str, capsys):
+    (repo / ".residue").mkdir()
+    (repo / ".residue" / "1a2b3c4d-0000-4000-8000-000000000000.json").write_text('{"schema": 1}', encoding="utf-8")
+    _commit(repo, "algo bajo la evidencia")
+    a = from_round(_resultado_del_pr(repo, informe, pr), "diff", "B", "full", repo)
+    assert "plan_followups" not in a
+    assert "no commitment of it is preloaded" in capsys.readouterr().out
+
+
+def _sin_generador(a: dict) -> dict:
+    a["actors"]["generator"]["model"] = "claude-opus-5-5"
+    return a
+
+
+def test_what_was_not_delivered_validates_as_preloaded_and_needs_a_lead_at_level_a(
+    repo: Path, informe: Path, pr: str,
+):
+    from disensor.rules import validate_artifact
+
+    (repo / "b.py").write_text("y = 2\n", encoding="utf-8")
+    _commit(repo, "codigo")
+    r = _resultado_del_pr(repo, informe, pr)
+    _declarar_plan(repo)
+    _commit(repo, "plan tardio")
+    assert validate_artifact(_sin_generador(from_round(r, "diff", "B", "full", repo))) == []
+    nivel_a = validate_artifact(_sin_generador(from_round(r, "diff", "A", "full", repo)))
+    assert nivel_a and all(e.startswith("[R5]") for e in nivel_a), nivel_a
+
+
+def test_a_received_commitment_has_to_be_answered_before_it_validates(repo: Path, informe: Path, pr: str):
+    from disensor.commitments import commitments_of
+    from disensor.rules import validate_artifact
+
+    plan, relativa = _declarar_plan(repo)
+    _commit(repo, "plan")
+    entregados, _ = commitments_of(plan, relativa)
+    a = _sin_generador(from_round(_resultado_del_pr(repo, informe, pr, entregados), "diff", "B", "full", repo))
+    assert any(e.startswith("[R2]") for e in validate_artifact(a))
+
+    for fila in a["plan_followups"]:
+        fila["outcome"] = "confirmed"
+        del fila["cause"]
+    a["residue"] = {"declared_absence": True, "declaration": "La ronda confirmo los cuatro compromisos del plan."}
+    assert validate_artifact(a) == []
+
+
+def test_new_says_how_many_commitments_it_preloaded(
+    repo: Path, informe: Path, pr: str, tmp_path_factory, monkeypatch, capsys,
+):
+    afuera = tmp_path_factory.mktemp("afuera")
+    (repo / "b.py").write_text("y = 2\n", encoding="utf-8")
+    _commit(repo, "codigo")
+    resultado = afuera / "resultado.json"
+    resultado.write_text(json.dumps(_resultado_del_pr(repo, informe, pr)), encoding="utf-8")
+    _declarar_plan(repo)
+    _commit(repo, "plan tardio")
+    monkeypatch.chdir(repo)
+    args = build_parser().parse_args(["new", "--round", str(resultado), "--gate", "diff",
+                                      "--directory", str(afuera / "salida")])
+    assert args.func(args) == 0
+    assert "Preloaded 4 commitment(s) of the plans of this pull request" in capsys.readouterr().out

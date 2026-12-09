@@ -126,19 +126,19 @@ def build_parser() -> argparse.ArgumentParser:
     new.set_defaults(func=main_new)
 
     validate = sub.add_parser("validate", aliases=["validar"],
-                              help="Validate artifacts against the schema and rules R0 to R13.")
+                              help="Validate artifacts against the schema and rules R0 to R15.")
     validate.add_argument("files", nargs="+")
     validate.set_defaults(func=main_validate)
 
     gate = sub.add_parser(
         "gate",
-        help="CI gate: validates the declarations this PR adds and applies policy G1 to G9.",
+        help="CI gate: validates the declarations this PR adds and applies policy G1 to G10.",
         # `help` solo se ve en el listado de `disensor --help`; `description` es lo
         # que muestra `disensor gate --help`, que es donde alguien mira cuando
         # quiere saber que hace este subcomando.
         description=(
             "CI gate: validates the residue declarations this PR adds and applies policy "
-            "G1 to G9. Everything it decides comes from git objects in the merge-base..head "
+            "G1 to G10. Everything it decides comes from git objects in the merge-base..head "
             "range, never from the working tree."
         ),
     )
@@ -210,6 +210,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Path of the repository (defaults to the working directory). The package "
                            "names it by its origin URL, normalised, and resolves --base and --head "
                            "against it.")
+    pack.add_argument("--directory", "--directorio", default=".residue",
+                      help="Diff gate: the evidence directory, where the plans of the pull request "
+                           "whose commitments travel in the package are read from.")
     pack.add_argument("--output", "--salida", metavar="FILE",
                       help="Write the package to a file, keeping its bytes. The pack_hash printed is "
                            "of the canonical package, delivery lines excluded.")

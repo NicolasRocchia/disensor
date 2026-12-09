@@ -159,7 +159,7 @@ Un extracto de un evento real de este repositorio, de [`.residue/27089d19-ee91-4
 
 - `spec/residue.schema.json`: el esquema del artefacto (JSON Schema 2020-12), versión residue/v0.4. Las versiones superadas conservan su propio recurso congelado al lado.
 - `spec/examples/`: tres artefactos de ejemplo, incluido un evento real anonimizado y el perfil minimizado sin texto libre.
-- `src/disensor/`: paquete Python con el validador (reglas R0 a R13), el gate de CI (chequeos G1 a G9), el render del comentario de PR, el informe HTML de residuo (`report`), el scaffolding de artefactos y el de repositorios (`init`), y la guía de llenado empaquetada (`GUIDE.md`).
+- `src/disensor/`: paquete Python con el validador (reglas R0 a R15), el gate de CI (chequeos G1 a G10), el render del comentario de PR, el informe HTML de residuo (`report`), el scaffolding de artefactos y el de repositorios (`init`), y la guía de llenado empaquetada (`GUIDE.md`).
 - `action.yml`: GitHub Action compuesta, lista para usar.
 - `docs/integracion-claude-code.md`: cómo el flujo real (Claude Code más un revisor de otra familia) emite el artefacto al cierre de cada evento.
 - `docs/antecedentes.md`: dónde se ubica el método respecto de la literatura (residual doubt y defeaters, design rationale y su capture bottleneck, revisión adversarial multi-agente, governance runtimes, provenance de cadena de suministro), con el estado de verificación de cada referencia.
@@ -181,7 +181,7 @@ disensor new --gate diff --level B --round ../result.json   # la declaración de
 disensor prompt --gate diff            # la consigna adversarial, para pegarle al revisor de otra familia
 disensor pack --gate diff --base main --head HEAD          # el paquete completo, si manejás la ronda vos
 disensor new --gate diff --level B     # plantilla prellenada en .residue/
-disensor validate .residue/<id>.json   # schema + reglas R0 a R13
+disensor validate .residue/<id>.json   # schema + reglas R0 a R15
 disensor gate --no-comment --base main --head HEAD   # lo que va a correr CI, en local; en verde escribe el informe
 disensor report --open                 # el informe de residuo, en el navegador
 
@@ -434,7 +434,7 @@ disensor report --since 2026-09-01 --out /tmp/residuo.html   # sólo las recient
 
 ## Qué hace cumplir el gate
 
-Por artefacto (reglas R0 a R13): coherencia entre hallazgos y residuo, conteos que cierran, decorrelación de familias entre generador y revisor, evidencia material obligatoria en refutaciones verificables (`text`, `link` o `hash`) contra un blanco verificable (`verification.against` distinto de `none`), atención humana obligatoria en refutaciones interpretativas, corrección verificada antes de cerrar un hallazgo en compuerta de diff, rechazo de marcadores genéricos (en inglés y en español), y perfil minimizado con el texto libre que R9 cubre removido. Desde residue/v0.4 se suman la coherencia entre la independencia declarada y las familias y modelos que la declaración nombra (R4), los mínimos del modo degradado por nivel (R11) y su residuo de correlación por revisor (R12), y desde esta versión la integridad de los identificadores locales: únicos, y toda referencia a un revisor resuelve contra los declarados (R13).
+Por artefacto (reglas R0 a R15): coherencia entre hallazgos y residuo, conteos que cierran, decorrelación de familias entre generador y revisor, evidencia material obligatoria en refutaciones verificables (`text`, `link` o `hash`) contra un blanco verificable (`verification.against` distinto de `none`), atención humana obligatoria en refutaciones interpretativas, corrección verificada antes de cerrar un hallazgo en compuerta de diff, rechazo de marcadores genéricos (en inglés y en español), y perfil minimizado con el texto libre que R9 cubre removido. Desde residue/v0.4 se suman la coherencia entre la independencia declarada y las familias y modelos que la declaración nombra (R4), los mínimos del modo degradado por nivel (R11) y su residuo de correlación por revisor (R12), y desde esta versión la integridad de los identificadores locales: únicos, y toda referencia a un revisor resuelve contra los declarados (R13). Desde residue/v0.5 se suman los compromisos de un plan y el seguimiento que una declaración de diff registra de ellos (R14), y el gap de ejecución `other`, que tiene que decir cuál es (R15).
 
 Por artefacto, contra el PR: nivel igual al declarado del repositorio (G2), Nivel A bloqueado mientras la gobernanza no esté validada (G3), política de confinamiento del revisor por nivel (G4), y pertenencia al PR del commit revisado (G5), que para la compuerta de diff exige además `base_commit`, porque una revisión de diff identifica el par (base revisada, head revisada) y no un head suelto.
 
@@ -444,7 +444,8 @@ Por PR:
 - **G6, cobertura**: cada ruta cambiada está cubierta por una declaración cuya compuerta la política de alcance acepta para esa ruta, y que **califica** para ella, o sea que la ruta no cambió entre el commit revisado y el head. Una declaración rancia no cubre nada.
 - **G7, testigo de integración**: alguna declaración vio el árbol final completo. La cobertura ruta por ruta no alcanza: dos ramas laterales revisadas por separado y después fusionadas cubren entre las dos todas las rutas mientras nadie revisó la integración. El testigo tiene que haber visto todas las rutas para las que la política de alcance exige revisión; un cambio posterior en una ruta que la política exime no lo invalida.
 - **G8, la evidencia es de solo agregar**: un PR no puede modificar, borrar ni renombrar declaraciones que ya estaban, ni reutilizar un `event_id` existente.
-- **G9, lo nuevo declara la versión vigente**: una declaración que el PR agrega tiene que declarar `residue/v0.4`. Las versiones superadas se siguen leyendo para que la historia no se reescriba; esa legibilidad no es un permiso para seguir emitiendo bajo las reglas más débiles. El plano de evidencia aplica el mismo criterio en la ingesta.
+- **G9, lo nuevo declara la versión vigente**: una declaración que el PR agrega tiene que declarar `residue/v0.5`. Las versiones superadas se siguen leyendo para que la historia no se reescriba; esa legibilidad no es un permiso para seguir emitiendo bajo las reglas más débiles. El plano de evidencia aplica el mismo criterio en la ingesta.
+- **G10, seguimiento del plan**: desde residue/v0.5, cada compromiso de un plan que el PR declara (un hallazgo `incorporated` de un plan de perfil completo que no cerró en el propio plan) tiene una fila con su huella vigente en el `plan_followups` de una declaración de diff que es testigo del PR, y cada fila nombra un compromiso de este PR. Entre testigos, gana el resultado negativo. Sin un testigo de diff, el seguimiento queda anotado como no evaluado. Un PR que no declara planes no paga nada por esto: ni filas ni fallos. Necesita el rango de git, así que el plano de evidencia, que valida una declaración por vez, no lo aplica.
 
 El gate **falla cerrado**: si no puede resolver el rango del PR, no da verde. Un control de cumplimiento que no puede decidir, no aprueba.
 
@@ -567,7 +568,7 @@ antes de poder mergear declaraciones bajo la versión nueva.
 
 ## Conformidad entre implementaciones
 
-`spec/vectors/` contiene los vectores de conformidad, una suite por versión del esquema: 11 artefactos para v0.2, 35 para v0.3 y 43 para v0.4, cada uno con su veredicto esperado (válido o no, y las etiquetas de regla que deben dispararse). Toda implementación del validador tiene que pasarlos idénticos: la referencia en Python los corre en la suite (`tests/test_vectors.py`) y el port TypeScript del plano de evidencia los corre con `npm run conformidad`. Se comparan etiquetas, no mensajes. Los vectores se regeneran con `python -m disensor.vectors <directorio>`. El generador produce la versión de esquema vigente y se niega a escribir sobre una suite que declara otra: pisar una suite histórica borraría la única cobertura negativa que tienen esas reglas. El runner falla si una versión conocida no tiene vectores que la declaren, porque si no una versión puede figurar como soportada sin que nada lo verifique, que es exactamente como v0.2 llegó hasta acá. `spec/version_ordinality.json` lleva los otros vectores compartidos: la forma de un identificador de esquema y qué reglas alcanzan a qué declaración, verificados por las dos implementaciones. En total, la conformidad corre 89 vectores en tres suites más 28 casos compartidos.
+`spec/vectors/` contiene los vectores de conformidad, una suite por versión del esquema: 11 artefactos para v0.2, 35 para v0.3, 43 para v0.4 y 79 para v0.5, cada uno con su veredicto esperado (válido o no, y las etiquetas de regla que deben dispararse). Toda implementación del validador tiene que pasarlos idénticos: la referencia en Python los corre en la suite (`tests/test_vectors.py`) y el port TypeScript del plano de evidencia los corre con `npm run conformidad`. Se comparan etiquetas, no mensajes. Los vectores se regeneran con `python -m disensor.vectors <directorio>`. El generador produce la versión de esquema vigente y se niega a escribir sobre una suite que declara otra: pisar una suite histórica borraría la única cobertura negativa que tienen esas reglas. El runner falla si una versión conocida no tiene vectores que la declaren, porque si no una versión puede figurar como soportada sin que nada lo verifique, que es exactamente como v0.2 llegó hasta acá. `spec/version_ordinality.json` lleva los otros vectores compartidos: la forma de un identificador de esquema y qué reglas alcanzan a qué declaración, verificados por las dos implementaciones. En total, la conformidad corre 168 vectores en cuatro suites más 28 casos compartidos.
 
 Cada vector se valida con el schema de la versión que declara. El port TypeScript implementa las reglas de **v0.2, v0.3 y v0.4**, así que el claim de dos implementaciones independientes cubre la versión que el CLI emite. Ante una versión que no implementa lo dice y se niega, en vez de devolver un veredicto sin haber corrido las reglas que esa versión agregó.
 
@@ -595,6 +596,7 @@ La terminología del paper es en español; el contrato (claves y enums del esque
 | aceptación de referente | lead_acceptance |
 | ausencia declarada / declaración | declared_absence / declaration |
 | métricas: conteos, válidos, falsos positivos | metrics: counts, valid, false_positives |
+| compromiso, seguimiento del plan, compromiso de origen | commitment, plan_followups, plan_origin |
 
 Migración desde v0.1: renombrar `.residuo/` a `.residue/`, las claves del config (`nivel_criticidad` a `criticality_level`, `nivel_A_habilitado` a `level_A_enabled`) y las claves de los artefactos según el glosario. El validador reconoce artefactos v0.1 y lo dice explícitamente; el gate rechaza en voz alta un config con claves viejas en lugar de aplicar defaults en silencio.
 
@@ -647,6 +649,29 @@ puede deshacer.
 a una release anterior no conoce esa versión. `disensor init --upgrade` mueve
 el pin, o lo avisa antes de que generes una declaración que tu propio CI
 rechazaría.
+
+## Migración del esquema: residue/v0.4 a residue/v0.5
+
+Las declaraciones históricas no cambian: una declaración v0.4 sigue validando
+con sus propias reglas, y un plan v0.4 no deja compromisos. Lo que cambia es lo
+que tiene que decir una declaración NUEVA.
+
+| Qué agrega v0.5 | Por qué |
+|---|---|
+| El hallazgo `incorporated` de un plan es un compromiso (R14) | Un plan no puede verificar una corrección que todavía no se escribió, así que ahí fallan `diff_gate` y `specific_test`, y en el perfil completo el hallazgo necesita una `description`: sin texto no hay nada que la ronda de diff pueda contestar. |
+| `fix_verification.type: closed_in_plan` | La corrección cerró dentro del propio plan, con una `reference` que dice dónde. Solo en un plan, y solo en un hallazgo `incorporated`. |
+| `plan_followups`, `plan_origin` y `gap_reason: commitment_unanswered` | La declaración de diff del mismo pull request dice qué pasó con cada compromiso: confirmado, llevado a un hallazgo, o sin respuesta con su causa. G10 lo verifica contra los planes del pull request. La revisión del plan sigue siendo opcional: un pull request que no declara planes no tiene filas que escribir. |
+| `gap_reason: unobservable_before_release` y `reviewer_confinement` | Dos causas que caían en `other`: lo que solo la release publicada puede mostrar, y un confinamiento del revisor que se sostuvo y le impidió correr algo. |
+| Un gap de ejecución `other` dice cuál es (R15) | Una descripción de al menos 10 caracteres además de los blancos en el perfil completo, y su `description_hash` en el minimizado, que no admite texto. Prometido en el mensaje 2026Sep/0002 de public-agent-conformance@w3.org. |
+
+**Cómo migrar**: nada, para lo que ya está escrito. `disensor new` emite v0.5,
+y `new --round` precarga desde la ronda el seguimiento de los planes.
+
+**Un detalle del despliegue**: un CLI que emite v0.5 necesita un gate que la
+conozca, y el resultado de la ronda pasa a `round-result/v7`, que un disensor
+anterior no lee. Un resultado v4 a v6 se sigue leyendo, y los compromisos que no
+pudo llevar se precargan como `not_delivered`. `disensor init --upgrade` mueve
+el pin del gate.
 
 ## Migración de v0.3 a v0.4 (versiones del paquete)
 

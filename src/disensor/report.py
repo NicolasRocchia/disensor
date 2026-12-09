@@ -43,6 +43,7 @@ from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 from . import __version__, gitctx
+from .rules import applies_from
 
 DEFAULT_DIRECTORY = ".residue"
 DEFAULT_OUT = "informe-residuo.html"
@@ -87,7 +88,13 @@ QUEUE = [
      "huecos de ejecución que piden atención humana"),
     ("gap:third_party_no_test_environment", "No se pudo ejecutar: tercero sin entorno de prueba",
      "huecos de ejecución que piden atención humana"),
+    ("gap:unobservable_before_release", "No se pudo ejecutar: no se observa antes de la release",
+     "huecos de ejecución que piden atención humana"),
+    ("gap:reviewer_confinement", "No se pudo ejecutar: lo impidió el confinamiento del revisor",
+     "huecos de ejecución que piden atención humana"),
     ("gap:other", "No se pudo ejecutar: otro motivo", "huecos de ejecución que piden atención humana"),
+    ("gap:commitment_unanswered", "No se pudo ejecutar: compromiso del plan sin respuesta",
+     "compromisos de un plan que la ronda de diff no contestó"),
     ("gap:unstated", "No se pudo ejecutar: motivo no declarado",
      "huecos sin motivo, o con uno que este informe no conoce"),
     ("reviewer", "Sobre el revisor",
@@ -133,7 +140,10 @@ CLASS_NAME = {
 GAP_REASON_NAME = {
     "environment_not_reproducible": "entorno no reproducible",
     "third_party_no_test_environment": "tercero sin entorno de prueba",
+    "unobservable_before_release": "no se observa antes de la release",
+    "reviewer_confinement": "lo impidió el confinamiento del revisor",
     "other": "otro motivo",
+    "commitment_unanswered": "compromiso del plan sin respuesta",
 }
 AGAINST_NAME = {
     "repository": "el repositorio",
@@ -145,6 +155,7 @@ FIX_TYPE_NAME = {
     "diff_gate": "compuerta de diff",
     "specific_test": "test específico",
     "pending_in_diff_gate": "pendiente en la compuerta de diff",
+    "closed_in_plan": "cerrado en el plan",
 }
 GATE_NAME = {"plan": "plan", "diff": "diff", "architecture": "arquitectura"}
 CONFINEMENT_NAME = {
@@ -167,6 +178,7 @@ VERSION_NOTE = {
     "residue/v0.2": "casi sin ubicaciones; sin independencia ni endurecimiento del revisor",
     "residue/v0.3": "sin independencia ni endurecimiento del revisor",
     "residue/v0.4": "completa",
+    "residue/v0.5": "completa",
 }
 UNKNOWN_VERSION_NOTE = "versión que este informe no conoce: se muestra lo que trae"
 
@@ -246,6 +258,10 @@ def _sort_key(d: dict) -> tuple[float, str]:
     return (when, d["event_id"])
 
 
+def _pairs(raw) -> list[tuple[str, str]]:
+    return [(str(p.get("plan_event") or ""), str(p.get("finding") or "")) for p in raw or []]
+
+
 def normalize(name: str, raw: dict) -> dict:
     """One declaration in the shape the render wants. Raises on a malformed one.
 
@@ -309,6 +325,7 @@ def normalize(name: str, raw: dict) -> dict:
             "debt_id": f.get("debt_id"),
             "evidence_link": evidence.get("link") if isinstance(evidence, dict) else None,
             "evidence_hash": evidence.get("hash") if isinstance(evidence, dict) else None,
+            "plan_origin": _pairs(f.get("plan_origin")),
         })
 
     items = []
@@ -323,10 +340,12 @@ def normalize(name: str, raw: dict) -> dict:
             "refutation_type": it.get("refutation_type"),
             "attention": bool(it.get("requires_human_attention")),
             "description": it.get("description"),
+            "description_hash": it.get("description_hash"),
             "finding_ref": it.get("finding_ref"),
             "reviewer_ref": it.get("reviewer_ref"),
             "evidence_link": evidence.get("link") if isinstance(evidence, dict) else None,
             "lead": acceptance.get("lead") if isinstance(acceptance, dict) else None,
+            "plan_origin": _pairs(it.get("plan_origin")),
         })
 
     counts = metrics.get("counts") or {}
@@ -362,6 +381,9 @@ def normalize(name: str, raw: dict) -> dict:
         "counts": counts if isinstance(counts, dict) else {},
         "extensions": bool(raw.get("extensions")),
         "consent": _round_consent(raw),
+        "followups": [{"pair": (str(row.get("plan_event") or ""), str(row.get("finding") or "")),
+                       "outcome": str(row.get("outcome") or ""), "cause": row.get("cause")}
+                      for row in raw.get("plan_followups") or []],
     }
     # Back references: the open view and the cases list rows without their
     # declaration, and a row has to say where it came from.
@@ -482,6 +504,7 @@ class Model:
     versions: list
     first: datetime | None
     last: datetime | None
+    followups: dict            # (plan event, finding) -> [(outcome, cause, diff declaration)]
 
 
 def _chronological(rows: list) -> list:
@@ -692,6 +715,11 @@ def aggregate(declarations: list[dict], unreadable: list[Unreadable]) -> Model:
     version_rows = [(schema, n, VERSION_NOTE.get(schema, UNKNOWN_VERSION_NOTE))
                     for schema, n in sorted(versions.items())]
 
+    followups: dict = {}
+    for d in declarations:
+        for row in d["followups"]:
+            followups.setdefault(row["pair"], []).append((row["outcome"], row["cause"], d))
+
     dates = sorted(d["date"] for d in dated)
     return Model(
         declarations=declarations,
@@ -720,6 +748,7 @@ def aggregate(declarations: list[dict], unreadable: list[Unreadable]) -> Model:
         versions=version_rows,
         first=dates[0] if dates else None,
         last=dates[-1] if dates else None,
+        followups=followups,
     )
 
 
@@ -816,6 +845,9 @@ def _item_row(it: dict, model: Model, index: int | None = None) -> str:
         extra = " · " + ("interpretativa" if it["refutation_type"] == "interpretive" else "verificable")
     if it["description"]:
         text = f'<div class="txt">{E(it["description"])}</div>'
+    elif it["description_hash"]:
+        text = ('<div class="txt mudo">Descripción guardada aparte, por el perfil minimizado: '
+                f'<span class="ruta">{E(it["description_hash"])}</span></div>')
     else:
         text = ('<div class="txt mudo">Sin descripción: perfil minimizado. Quedan la clase, la atención '
                 'humana y de qué declaración salió.</div>')
@@ -830,6 +862,8 @@ def _item_row(it: dict, model: Model, index: int | None = None) -> str:
         "<span>sin evidencia posterior de cierre</span>" if in_open else "",
         _decl_ref(d) if in_open else "",
         f"<span>hallazgo {E(it['finding_ref'])}</span>" if it["finding_ref"] else "",
+        f"<span>compromisos {E(', '.join(_pair_name(p) for p in it['plan_origin']))}</span>"
+        if it["plan_origin"] else "",
         f"<span>revisor {E(it['reviewer_ref'])}</span>" if it["reviewer_ref"] else "",
         f"<span>{_link(it['evidence_link'], 'evidencia')}</span>" if it["evidence_link"] else "",
         f"<span>aceptado por {E(it['lead'])}</span>" if it["lead"] else "",
@@ -1024,7 +1058,53 @@ def _consent_text(c: dict) -> str:
     return texto
 
 
-def _finding_block(f: dict) -> str:
+FOLLOWUP_NAME = {
+    "confirmed": "confirmado por la ronda de diff",
+    "finding": "llevado a un hallazgo del diff",
+    "unanswered": "sin respuesta del diff",
+}
+FOLLOWUP_PRECEDENCE = ("unanswered", "finding", "confirmed")
+CAUSE_NAME = {
+    "not_answered": "la ronda no lo contestó",
+    "not_delivered": "no llegó a la ronda",
+    "changed_after_round": "cambió después de la ronda",
+}
+
+
+def _pair_name(pair: tuple[str, str]) -> str:
+    return f"{pair[1]} del plan {pair[0][:8]}"
+
+
+def _is_commitment(f: dict) -> bool:
+    d = f["decl"]
+    return (d["gate"] == "plan" and applies_from(d["schema"], "residue/v0.5")
+            and f["state"] == "incorporated" and f["fix_type"] != "closed_in_plan")
+
+
+def _followup_text(pair: tuple[str, str], model: Model) -> str:
+    answers = model.followups.get(pair) or []
+    if not answers:
+        return "sin seguimiento en estas declaraciones"
+    outcome, cause, d = min(answers, key=lambda a: FOLLOWUP_PRECEDENCE.index(a[0])
+                            if a[0] in FOLLOWUP_PRECEDENCE else len(FOLLOWUP_PRECEDENCE))
+    text = FOLLOWUP_NAME.get(outcome, outcome)
+    if cause:
+        text += f": {CAUSE_NAME.get(cause, cause)}"
+    return f"{text} ({d['event_id'][:8]})"
+
+
+def _followup_block(d: dict) -> str:
+    rows = []
+    for outcome in reversed(FOLLOWUP_PRECEDENCE):
+        pairs = [r for r in d["followups"] if r["outcome"] == outcome]
+        if pairs:
+            listed = ", ".join(_pair_name(r["pair"]) + (f" ({CAUSE_NAME.get(r['cause'], r['cause'])})"
+                                                         if r["cause"] else "") for r in pairs)
+            rows.append(f'<div class="campo"><b>{E(FOLLOWUP_NAME[outcome])}</b>{E(listed)}</div>')
+    return '<h4 class="sub">Seguimiento de los planes</h4>' + "".join(rows) if rows else ""
+
+
+def _finding_block(f: dict, followup: str | None = None) -> str:
     d = f["decl"]
     is_open = f["state"] not in CLOSED_STATES
     title = (f'<h4>{E(f["title"])}</h4>' if f["title"]
@@ -1060,6 +1140,11 @@ def _finding_block(f: dict) -> str:
         fields.append(f'<div class="campo"><b>evidencia</b>{_link(f["evidence_link"])}</div>')
     if f["evidence_hash"]:
         fields.append(f'<div class="campo"><b>evidencia (hash)</b><span class="ruta">{E(f["evidence_hash"])}</span></div>')
+    if f["plan_origin"]:
+        fields.append(f'<div class="campo"><b>compromiso de origen</b>'
+                      f'{E(", ".join(_pair_name(p) for p in f["plan_origin"]))}</div>')
+    if followup:
+        fields.append(f'<div class="campo"><b>seguimiento</b>{E(followup)}</div>')
     return (f'<div class="halla"><div class="cab"><span class="id">{E(f["id"])}</span>{_meter(f["severity"])}'
             f'{title}<span class="etq{" abierto" if is_open else ""}">{E(STATE_NAME.get(f["state"], f["state"]))}</span>'
             f'</div>{where}{body}{"".join(fields)}</div>')
@@ -1077,7 +1162,8 @@ def _search_text(d: dict) -> str:
 
 def _declaration_block(d: dict, model: Model) -> str:
     attention = sum(1 for it in d["items"] if it["attention"])
-    closed = [f for f in d["findings"] if f["state"] in CLOSED_STATES]
+    commitments = [f for f in d["findings"] if _is_commitment(f)]
+    closed = [f for f in d["findings"] if f["state"] in CLOSED_STATES and f not in commitments]
     alive = [f for f in d["findings"] if f["state"] not in CLOSED_STATES]
     total = d["counts"].get("total_findings")
     total = total if isinstance(total, int) else len(d["findings"])
@@ -1127,11 +1213,16 @@ def _declaration_block(d: dict, model: Model) -> str:
     alive_html = ""
     if alive:
         alive_html = '<h4 class="sub">Hallazgos que no cerraron</h4>' + "".join(_finding_block(f) for f in alive)
+    commitments_html = ""
+    if commitments:
+        commitments_html = ('<h4 class="sub">Compromisos para el diff del mismo PR</h4>' + "".join(
+            _finding_block(f, _followup_text((d["event_id"], f["id"]), model)) for f in commitments))
     closed_html = ""
     if closed:
         incorporated = sum(1 for f in closed if f["state"] == "incorporated")
+        how = "cerrados en el plan" if d["gate"] == "plan" and applies_from(d["schema"], "residue/v0.5") else "incorporados"
         closed_html = (f'<details class="cerrados"><summary>{len(closed)} hallazgos cerrados por el ciclo '
-                       f'({incorporated} incorporados, {len(closed) - incorporated} refutados verificables): '
+                       f'({incorporated} {how}, {len(closed) - incorporated} refutados verificables): '
                        f'mostrar</summary>{"".join(_finding_block(f) for f in closed)}</details>')
     return (
         f'<details class="decl{" abierta" if attention else ""}" id="d-{E(d["event_id"])}" '
@@ -1141,7 +1232,8 @@ def _declaration_block(d: dict, model: Model) -> str:
         f'<span class="resumen">{summary} {_latest_tag(d, model)}</span>'
         f'<span class="cifras">{total} hallazgos · {E(d["schema"].replace("residue/", ""))}</span></summary>'
         f'<div class="detalle"><dl class="ficha">{ficha_html}</dl>'
-        f'<h4 class="sub">Residuo</h4>{residue}{alive_html}{closed_html}</div></details>'
+        f'<h4 class="sub">Residuo</h4>{residue}{_followup_block(d)}{alive_html}{commitments_html}'
+        f'{closed_html}</div></details>'
     )
 
 

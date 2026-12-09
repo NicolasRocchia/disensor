@@ -666,6 +666,7 @@ def counted_realities() -> dict[str, int]:
         "shared": len(ordinal["form"]) + len(ordinal["ordinality"]),
         "vectors": sum(suites.values()),
         "last_rule": max(int(r[1:]) for r in reglas),
+        "last_check": max(implemented_checks()),
         **{f"suite_{k}": v for k, v in suites.items()},
     }
 
@@ -680,23 +681,23 @@ CLAIMS = [
      r"identificador y (\d+) de ordinalidad\)",
      ("shared", "form", "ordinality")),
     ("plano-evidencia/README.md",
-     r"los (\d+) vectores de v0\.2, v0\.3 y v0\.4",
+     r"los (\d+) vectores de v0\.2, v0\.3, v0\.4 y v0\.5",
      ("vectors",)),
     ("README.md",
-     r"(\d+) artifacts for v0\.2, (\d+) for v0\.3 and (\d+) for v0\.4",
-     ("suite_v0.2", "suite_v0.3", "suite_v0.4")),
+     r"(\d+) artifacts for v0\.2, (\d+) for v0\.3, (\d+) for v0\.4 and (\d+) for v0\.5",
+     ("suite_v0.2", "suite_v0.3", "suite_v0.4", "suite_v0.5")),
     ("README.es.md",
-     r"(\d+) artefactos para v0\.2, (\d+) para v0\.3 y (\d+) para v0\.4",
-     ("suite_v0.2", "suite_v0.3", "suite_v0.4")),
+     r"(\d+) artefactos para v0\.2, (\d+) para v0\.3, (\d+) para v0\.4 y (\d+) para v0\.5",
+     ("suite_v0.2", "suite_v0.3", "suite_v0.4", "suite_v0.5")),
     # La afirmacion de conformidad vive en "Conformance between implementations"
     # desde que el diario de releases se mudo al CHANGELOG (#68): es sobre el
     # estado de las suites, no sobre una release. La entrada 0.9.4 del CHANGELOG
     # la conserva como historia, y ahi no se vigila, porque describe esa version.
     ("README.md",
-     r"In total, conformance runs (\d+) vectors across three suites\s+plus (\d+) shared cases",
+     r"In total, conformance runs (\d+) vectors across four suites\s+plus (\d+) shared cases",
      ("vectors", "shared")),
     ("README.es.md",
-     r"En total, la conformidad corre (\d+) vectores en tres suites\s+más (\d+) casos compartidos",
+     r"En total, la conformidad corre (\d+) vectores en cuatro suites\s+más (\d+) casos compartidos",
      ("vectors", "shared")),
     # El rango de reglas escrito en la prosa de la fuente. Decia R0 a R10 con
     # trece implementadas: la misma clase de cifra que envejecio en el README
@@ -716,6 +717,18 @@ CLAIMS = [
     ("src/disensor/gate.py",
      r"Per artifact \(on top of R0 to R(\d+) of rules\.py\)",
      ("last_rule",)),
+    ("README.md",
+     r"the validator \(rules R0 to R(\d+)\), the CI gate \(checks G1 to G(\d+)\)",
+     ("last_rule", "last_check")),
+    ("README.es.md",
+     r"el validador \(reglas R0 a R(\d+)\), el gate de CI \(chequeos G1 a G(\d+)\)",
+     ("last_rule", "last_check")),
+    ("README.md", r"# schema \+ rules R0 to R(\d+)", ("last_rule",)),
+    ("README.es.md", r"# schema \+ reglas R0 a R(\d+)", ("last_rule",)),
+    ("README.md", r"Per artifact \(rules R0 to R(\d+)\)", ("last_rule",)),
+    ("README.es.md", r"Por artefacto \(reglas R0 a R(\d+)\)", ("last_rule",)),
+    ("src/disensor/GUIDE.md", r"its own checks, G1 to G(\d+):", ("last_check",)),
+    ("src/disensor/GUIDE.es.md", r"sus propios chequeos, G1 a G(\d+):", ("last_check",)),
 ]
 
 

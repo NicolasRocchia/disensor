@@ -48,12 +48,13 @@ from disensor.report import (
     time_series,
     write_html,
 )
-from disensor.rules import load_schema
+from disensor.rules import CURRENT, load_schema
 
 ROOT = Path(__file__).resolve().parents[1]
 RESIDUE = ROOT / ".residue"
 VECTORS = ROOT / "spec" / "vectors"
 EXAMPLES = ROOT / "spec" / "examples"
+CURRENT_TAG = CURRENT.split("/")[1]
 
 
 def artifact(version: str, name: str) -> dict:
@@ -487,20 +488,20 @@ def test_the_board_counts_process_health_over_the_events_that_declare_the_field(
     assert (h["confinement_verified"], h["arbiter"], h["absence"]) == (2, 2, 0)
     board = board_of(build_html(declarations, unreadable, Source(directory=".residue")))
     assert "1 declaración no trae el campo (v0.3)" in board
-    assert "2 declaraciones no traen el campo (v0.3 y v0.4)" in board
+    assert f"2 declaraciones no traen el campo (v0.3 y {CURRENT_TAG})" in board
     assert '<div class="v">1 de 1</div>' in board
     assert '<div class="v">0 de 0</div>' in board
 
 
-def test_a_corpus_of_v04_alone_is_not_told_about_older_versions(tmp_path):
+def test_a_corpus_of_the_current_version_alone_is_not_told_about_older_versions(tmp_path):
     """Las dos notas nombraban v0.2 y v0.3 sin mirar el corpus: en un
-    repositorio que solo tiene v0.4 afirmaban algo falso de sus declaraciones (#183)."""
+    repositorio que solo tiene la versión vigente afirmaban algo falso de sus declaraciones (#183)."""
     residue = tmp_path / ".residue"
-    write(residue, "a.json", example("example_2_diff_gate.json"))   # v0.4, hallazgos sin ubicacion, sin hardening
+    write(residue, "a.json", example("example_2_diff_gate.json"))   # vigente, hallazgos sin ubicacion, sin hardening
     page = html_of(residue)
     assert "3 hallazgos no registran ubicación." in page
-    assert "1 declaración no trae el campo (v0.4)" in page
-    assert "v0.2" not in page and "v0.3" not in page
+    assert f"1 declaración no trae el campo ({CURRENT_TAG})" in page
+    assert "v0.2" not in page and "v0.3" not in page and "v0.4" not in page
 
 
 def test_the_location_note_counts_the_findings_that_come_from_v02(tmp_path):

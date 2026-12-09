@@ -206,6 +206,38 @@ def test_several_diffs_pass_when_one_reaches_the_head(repo, capsys):
     assert repo.run(base, head) == 0
 
 
+def test_the_witnesses_are_the_reviews_that_reached_the_tree_that_is_merged():
+    def review(name: str, gate: str, behind: set[str]) -> gate_module.Artifact:
+        return gate_module.Artifact(
+            path=f".residue/{name}.json", data={"event": {"gate": gate, "event_id": name}},
+            changed_after=behind, in_range=True,
+        )
+
+    early = review("early", "diff", {"src/b.py"})
+    final = review("final", "diff", set())
+    plan = review("plan", "plan", set())
+    declaration = review("late", "diff", {".residue/other.json"})
+    coverage = gate_module.assess_coverage(
+        [early, final, plan, declaration], ["src/a.py", "src/b.py"], {"gate": {}}, ".residue",
+        "disensor.config.json", {".residue/other.json"},
+    )
+    assert coverage.errors == []
+    assert coverage.demanding == ["src/a.py", "src/b.py"]
+    assert [a.event_id for a in coverage.witnesses] == ["final", "late"]
+
+
+def test_without_a_witness_the_coverage_has_none_to_offer():
+    stale = gate_module.Artifact(
+        path=".residue/stale.json", data={"event": {"gate": "diff", "event_id": "stale"}},
+        changed_after={"src/a.py"}, in_range=True,
+    )
+    coverage = gate_module.assess_coverage(
+        [stale], ["src/a.py"], {"gate": {}}, ".residue", "disensor.config.json", set(),
+    )
+    assert any(e.startswith("[G6]") for e in coverage.errors)
+    assert coverage.witnesses == []
+
+
 # --- policy comes from the base ----------------------------------------------
 
 def test_pr_cannot_switch_off_the_gate_it_is_being_judged_by(repo, capsys):

@@ -6,7 +6,7 @@ That is the difference between asking "does this repository contain a valid
 declaration" and asking "did this PR declare what it is merging", which is the
 only question worth a green check.
 
-Per artifact (on top of R0 to R13 of rules.py):
+Per artifact (on top of R0 to R15 of rules.py):
   G2: the artifact level matches the level declared in the repository.
   G3: Level A blocked while governance is not validated (section 3.1).
   G4: confinement policy per level (section 10).
@@ -31,6 +31,10 @@ Per PR:
   G9: a declaration the PR adds states the current schema version. Superseded
       versions stay readable so history is never rewritten; that readability is
       not a way to keep emitting under the older, weaker rules.
+  G10: plan follow-up. Every commitment of a plan this PR declares has a row
+      with its current fingerprint in a diff declaration that witnesses the PR,
+      and no row answers a pair that is not one. Without plans and without
+      rows it does nothing; without a diff witness it says it did not evaluate.
 
 The honest limit inherited from the protocol has not moved: the machine detects
 the empty field and the generic marker, not the false declaration.
@@ -50,6 +54,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from . import gitctx
+from .commitments import commitments_of
 from .cost import reviewer_floor_warning
 from .render import MARKER, md_code, md_literal, render_comment
 from .report import after_gate
@@ -809,10 +814,18 @@ def review_requirement(directory, config_path, base, head, repo_dir: Path):
     return ctx, classify_requirement(ctx)
 
 
-def evaluate_coverage(
+@dataclass(frozen=True)
+class Coverage:
+    errors: list[str]
+    notes: list[str]
+    demanding: list[str]
+    witnesses: list[Artifact]
+
+
+def assess_coverage(
     artifacts: list[Artifact], ordinary: list[str], config: dict, evidence_root: str, config_path: str,
     declarations: set[str],
-) -> tuple[list[str], list[str], list[str]]:
+) -> Coverage:
     """G1, G6 and G7: every path covered, and somebody saw the whole final tree.
 
     El alcance por ruta lo resuelve `accepts_for`, la misma funcion que usa
@@ -836,7 +849,7 @@ def evaluate_coverage(
     if not demanding:
         # Every changed path is exempt by a policy someone wrote in the base on
         # purpose. Demanding a declaration anyway would contradict the exemption.
-        return errors, notes, demanding
+        return Coverage(errors, notes, demanding, [])
 
     if not usable:
         errors.append(
@@ -844,7 +857,7 @@ def evaluate_coverage(
             "declaration. The declaration lists concrete residue or says explicitly that "
             "there was none; an empty field is not a declaration."
         )
-        return errors, notes, demanding
+        return Coverage(errors, notes, demanding, [])
 
     for path in demanding:
         if not any(a.gate in accepts[path] and a.qualifies_for(path) for a in usable):
@@ -868,7 +881,7 @@ def evaluate_coverage(
             "[G7] the changed paths admit no common gate, so no single review can witness "
             "the integrated tree. Split the PR or widen the scope policy."
         )
-        return errors, notes, demanding
+        return Coverage(errors, notes, demanding, [])
 
     # El testigo tiene que haber visto el arbol que se mergea, y una ruta que
     # cambio despues de su ronda y volvio a la base ya no esta en `demanding`
@@ -899,7 +912,87 @@ def evaluate_coverage(
             f"({' or '.join(sorted(required_gates))}) has to reach the head with no path that "
             "requires review changed behind it."
         )
-    return errors, notes, demanding
+    return Coverage(errors, notes, demanding, witnesses)
+
+
+FOLLOWUP_PRECEDENCE = ("unanswered", "finding", "confirmed")
+
+
+@dataclass(frozen=True)
+class Followup:
+    errors_by_file: dict[str, list[str]]
+    notes: list[str]
+    outcomes: dict[tuple[str, str], str]
+    evaluated: bool
+
+    @property
+    def errors(self) -> list[str]:
+        return [f"`{path}`: {e}" for path, errs in self.errors_by_file.items() for e in errs]
+
+
+def _commitment_name(pair: tuple[str, str]) -> str:
+    return f"{pair[1]} of plan {pair[0][:8]}"
+
+
+def assess_followups(artifacts: list[Artifact], witnesses: list[Artifact]) -> Followup:
+    """G10: what the diff did with each commitment of the plans of this PR.
+
+    Coverage of the set: a commitment needs one row with its current
+    fingerprint among the diff witnesses, and between witnesses the negative
+    answer wins. A row that answers an earlier text does not count.
+    """
+    usable = [a for a in artifacts if a.valid]
+    errors: dict[str, list[str]] = {}
+    notes: list[str] = []
+    commitments = []
+    for a in usable:
+        found, diagnostics = commitments_of(a.data, a.path)
+        commitments.extend(found)
+        for d in diagnostics:
+            if d.reason == "unhashable":
+                errors.setdefault(a.path, []).append(
+                    f"[G10] {d.detail}: the diff cannot answer it by pair and fingerprint")
+            else:
+                notes.append(f"`{a.path}`: {d.detail}")
+    current = {c.pair: c for c in commitments}
+    for a in usable:
+        for row in a.data.get("plan_followups", []):
+            pair = (row["plan_event"], row["finding"])
+            if pair not in current:
+                errors.setdefault(a.path, []).append(
+                    f"[G10] plan_followups answers {_commitment_name(pair)}, which is not a commitment "
+                    "of a plan this pull request declares")
+            elif row["commitment_hash"] != current[pair].commitment_hash:
+                notes.append(f"`{a.path}`: its row for {_commitment_name(pair)} answers an earlier text "
+                             "of the commitment, and does not count")
+    if not commitments:
+        return Followup(errors, notes, {}, False)
+    diff_witnesses = [w for w in witnesses if w.gate == "diff"]
+    if not diff_witnesses:
+        notes.append(f"the follow-up of {len(commitments)} plan commitment(s) was not evaluated: no diff "
+                     "declaration witnesses the tree of this pull request")
+        return Followup(errors, notes, {}, False)
+    outcomes: dict[tuple[str, str], str] = {}
+    for c in commitments:
+        answers = [row["outcome"] for w in diff_witnesses for row in w.data.get("plan_followups", [])
+                   if (row["plan_event"], row["finding"]) == c.pair and row["commitment_hash"] == c.commitment_hash]
+        if answers:
+            outcomes[c.pair] = min(answers, key=FOLLOWUP_PRECEDENCE.index)
+            continue
+        errors.setdefault(c.path, []).append(
+            f"[G10] commitment {c.finding} has no row with its current fingerprint in the diff declaration "
+            f"that witnesses this pull request ({', '.join(w.event_id[:8] for w in diff_witnesses)}). The "
+            "diff says what it did with it: confirmed, a finding with plan_origin, or unanswered with its cause")
+    return Followup(errors, notes, outcomes, True)
+
+
+def followup_lines(followup: Followup) -> list[str]:
+    lines = []
+    for outcome in reversed(FOLLOWUP_PRECEDENCE):
+        pairs = sorted(p for p, o in followup.outcomes.items() if o == outcome)
+        if pairs:
+            lines.append(f"{outcome}: " + ", ".join(md_code(f"{p[0][:8]} {p[1]}") for p in pairs))
+    return lines + [md_literal(n) for n in followup.notes]
 
 
 def post_comment(body: str, judged_head: str) -> str:
@@ -1095,12 +1188,14 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
             "wave through the PR that fixes the rules it is judging by"
         )
 
+    witnesses: list[Artifact] = []
     if required:
-        coverage_errors, coverage_notes, _demanding = evaluate_coverage(
+        coverage = assess_coverage(
             artifacts, ordinary, config, evidence_root, cfg_path,
             pr_declarations(artifacts, new_paths, evidence_root, mb, head_oid, repo_dir),
         )
-        gate_errors.extend(coverage_errors)
+        gate_errors.extend(coverage.errors)
+        coverage_notes, witnesses = coverage.notes, coverage.witnesses
     else:
         coverage_notes = []
         warnings.append(
@@ -1143,8 +1238,15 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
     else:
         warnings.append(f"this PR leaves the repository without {cfg_path}")
 
+    followup = assess_followups(artifacts, witnesses)
+    for path, errs in followup.errors_by_file.items():
+        errors_by_file.setdefault(path, []).extend(errs)
+
     body = render_comment([a.data for a in valid], errors_by_file, gate_errors)
     body += f"\n\nPolicy: {policy_note}."
+    seguimiento = followup_lines(followup)
+    if seguimiento:
+        body += "\n\nPlan follow-up:\n" + "\n".join(f"- {line}" for line in seguimiento)
     if coverage_notes:
         body += "\n\nScope applied:\n" + "\n".join(f"- {n}" for n in scope_lines(coverage_notes))
     if warnings:

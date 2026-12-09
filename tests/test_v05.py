@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from disensor.rules import validate_artifact
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "spec" / "examples"
+PLAN_EVENT = "3f2a9c1e-8b4d-4e6a-9c7f-1a2b3c4d5e6f"
+
+
+def load(name: str, version: str | None = None) -> dict:
+    base = EXAMPLES / version if version else EXAMPLES
+    return json.loads((base / name).read_text(encoding="utf-8"))
+
+
+@pytest.fixture()
+def plan():
+    return load("example_1_plan_gate.json")
+
+
+@pytest.fixture()
+def diff():
+    return load("example_2_diff_gate.json")
+
+
+def rules_of(artifact: dict) -> set[str]:
+    return {e[1:e.index("]")] for e in validate_artifact(artifact)}
+
+
+def test_r14_does_not_reach_a_v04_plan_that_claims_a_verified_fix():
+    a = load("example_1_plan_gate.json", "v0.4")
+    a["findings"][0]["fix_verification"] = {"type": "diff_gate", "reference": "PR del SQL"}
+    assert validate_artifact(a) == []
+
+
+def test_v04_does_not_know_the_follow_up_fields():
+    a = load("example_2_diff_gate.json", "v0.4")
+    a["plan_followups"] = []
+    assert rules_of(a) == {"schema"}
+
+
+def test_closed_in_plan_does_not_exist_in_an_architecture_declaration(plan):
+    plan["event"]["gate"] = "architecture"
+    plan["findings"][0]["fix_verification"] = {"type": "closed_in_plan", "reference": "Cerrado en el plan."}
+    errors = validate_artifact(plan)
+    assert any(e.startswith("[R14]") and "closed_in_plan" in e for e in errors), errors
+
+
+def test_plan_origin_does_not_exist_outside_the_diff(plan):
+    plan["findings"][4]["plan_origin"] = [{"plan_event": PLAN_EVENT, "finding": "h1"}]
+    errors = validate_artifact(plan)
+    assert any(e.startswith("[R14]") and "plan_origin" in e for e in errors), errors
+
+
+def test_a_minimized_plan_does_not_need_the_text_of_its_commitments(plan):
+    plan["profile"] = "minimized"
+    plan["event"]["repository"] = "sha256:" + "d" * 64
+    for h in plan["findings"]:
+        for field in ("title", "description", "location"):
+            h.pop(field, None)
+        h.get("evidence", {}).pop("text", None)
+        h.get("evidence", {}).pop("link", None)
+    for i in plan["residue"]["items"]:
+        i.pop("description", None)
+        i.get("evidence", {}).pop("text", None)
+        i.get("evidence", {}).pop("link", None)
+        i.setdefault("evidence", {})["hash"] = "sha256:" + "e" * 64
+    for h in plan["findings"]:
+        if h["final_state"] == "refuted_verifiable":
+            h["evidence"] = {"hash": "sha256:" + "e" * 64}
+    assert validate_artifact(plan) == []
+
+
+def test_a_commitment_without_fix_verification_is_still_a_commitment(plan):
+    del plan["findings"][0]["fix_verification"]
+    assert validate_artifact(plan) == []
+    del plan["findings"][0]["description"]
+    assert rules_of(plan) == {"R14"}
+
+
+def test_a_blank_description_does_not_answer_for_an_unanswered_commitment(diff):
+    diff["residue"]["items"].append({
+        "id": "r4", "class": "execution_gap", "requires_human_attention": True,
+        "gap_reason": "commitment_unanswered", "description": "   ",
+        "plan_origin": [{"plan_event": PLAN_EVENT, "finding": "h1"}],
+    })
+    diff["plan_followups"] = [{
+        "plan_event": PLAN_EVENT, "finding": "h1", "commitment_hash": "sha256:" + "c" * 64,
+        "outcome": "unanswered", "cause": "not_answered",
+    }]
+    assert rules_of(diff) == {"R14"}
+    clean = copy.deepcopy(diff)
+    clean["residue"]["items"][-1]["description"] = (
+        "La ronda recibio el compromiso y no lo contesto: nadie verifico que el codigo lo cumpla.")
+    assert validate_artifact(clean) == []
+
+
+def test_r15_does_not_reach_an_other_gap_declared_under_v04():
+    viejo = load("example_2_diff_gate.json", "v0.4")
+    viejo["residue"]["items"].append({"id": "r9", "class": "execution_gap", "gap_reason": "other",
+                                      "requires_human_attention": True})
+    assert validate_artifact(viejo) == []
+
+
+def test_whitespace_is_the_set_both_implementations_share():
+    from disensor.rules import visible_chars
+
+    assert visible_chars("\u00a0\u3000\u2009 \t\n") == 0
+    assert visible_chars("\u0085\ufeff") == 2, "str.isspace y el \\s de JS los cuentan distinto"
+
+
+def test_a_minimized_template_says_where_the_description_of_its_binaries_goes():
+    from disensor.template import FILL_BINARIES_MINIMIZED
+
+    assert "description_hash" in FILL_BINARIES_MINIMIZED
+
+
+def test_the_report_shows_where_the_description_of_a_minimized_other_gap_is():
+    from disensor.report import aggregate, read_declarations, render_declarations
+
+    mini = load("example_3_minimized_profile.json")
+    digest = "sha256:" + "d" * 64
+    mini["residue"]["items"].append({"id": "r4", "class": "execution_gap", "gap_reason": "other",
+                                     "requires_human_attention": True, "description_hash": digest})
+    assert validate_artifact(mini) == []
+    leidas, ilegibles = read_declarations([("m.json", json.dumps(mini))])
+    html = render_declarations(aggregate(leidas, ilegibles))
+    assert f'Descripción guardada aparte, por el perfil minimizado: <span class="ruta">{digest}</span>' in html
+
+
+def test_v04_does_not_know_the_gap_reason_unobservable_before_release():
+    viejo = load("example_2_diff_gate.json", "v0.4")
+    viejo["residue"]["items"].append({"id": "r9", "class": "execution_gap", "gap_reason": "unobservable_before_release",
+                                      "requires_human_attention": True, "description": "El wheel publicado y la pagina del indice recien existen con el tag."})
+    assert any("[schema]" in e for e in validate_artifact(viejo))
+
+
+def test_v04_does_not_know_the_gap_reason_reviewer_confinement():
+    viejo = load("example_2_diff_gate.json", "v0.4")
+    viejo["residue"]["items"].append({"id": "r9", "class": "execution_gap", "gap_reason": "reviewer_confinement",
+                                      "requires_human_attention": True, "description": "El revisor no corrio la suite: su confinamiento no admite los temporales del runner."})
+    assert any("[schema]" in e for e in validate_artifact(viejo))

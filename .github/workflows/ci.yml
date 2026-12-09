@@ -70,6 +70,52 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      - uses: ./
+      # Un PR que cambia la version vigente del esquema no tiene declaracion
+      # que satisfaga a los dos gates: el fijado de residuo exige la version
+      # anterior y el de este arbol la rechaza por G9. Solo ahi la Action
+      # puede fallar, y el ultimo paso comprueba que el rechazo sea solo ese;
+      # en cualquier otro PR, ese paso falla si la Action fallo.
+      - id: version
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          current() {
+            git show "$1:src/disensor/rules.py" | sed -n 's/^CURRENT = "\(residue\/v[0-9][0-9.]*\)"$/\1/p'
+          }
+          from=$(current "$(git merge-base "$BASE" "$HEAD")")
+          to=$(current "$HEAD")
+          if [ -z "$from" ] || [ -z "$to" ]; then
+            echo "::error::rules.py sin CURRENT legible (merge-base: '$from', head: '$to')"
+            exit 1
+          fi
+          echo "from=$from" >> "$GITHUB_OUTPUT"
+          echo "to=$to" >> "$GITHUB_OUTPUT"
+      # Fijo y no una expresion: con continue-on-error sobre steps.* este paso
+      # fallo sin seguir en los seis jobs del PR #218.
+      - id: gate
+        uses: ./
+        continue-on-error: true
         with:
           python-version: ${{ matrix.python-version }}
+      - if: ${{ !cancelled() && steps.version.outcome == 'success' }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DISENSOR_PYTHON: ${{ runner.temp }}/disensor-venv/${{ runner.os == 'Windows' && 'Scripts/python.exe' || 'bin/python' }}
+          FROM: ${{ steps.version.outputs.from }}
+          TO: ${{ steps.version.outputs.to }}
+          OUTCOME: ${{ steps.gate.outcome }}
+          OUTPUT: ${{ runner.temp }}/gate-transicion.txt
+        run: |
+          echo "schema: $FROM -> $TO; la Action: $OUTCOME"
+          code=0
+          if [ "$FROM" != "$TO" ]; then
+            set +e
+            "$DISENSOR_PYTHON" -I -m disensor gate --no-comment --no-report > "$OUTPUT"
+            code=$?
+            set -e
+          fi
+          python -I .github/scripts/transicion-de-version.py "$FROM" "$TO" "$OUTCOME" "$OUTPUT" "$code"

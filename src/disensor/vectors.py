@@ -4,7 +4,7 @@ The vectors are the shared source of truth across implementations of the
 validator (the Python reference, the TypeScript one of the evidence plane,
 and those to come). Each vector is an artifact plus the expected verdict:
 valid or not, and the set of rule labels that must fire (the label "schema"
-for shape errors, R0 to R13 for structural rules).
+for shape errors, R0 to R15 for structural rules).
 
 Labels are compared, not messages: messages are free per implementation;
 labels cannot diverge.
@@ -330,6 +330,216 @@ def cases() -> list[tuple[str, dict, bool, set[str]]]:
     m = copy.deepcopy(diff)
     m["extensions"] = {"com.example.note": "texto libre, legitimo en el perfil completo"}
     out.append(("valid_full_extensions_free_text", m, True, set()))
+
+    if applies_from(CURRENT, "residue/v0.5"):
+        out.extend(_plan_followup_cases(plan, diff, mini))
+        out.extend(_other_gap_cases(diff, mini))
+        m = copy.deepcopy(diff)
+        m["residue"]["items"].append({"id": "r4", "class": "execution_gap", "requires_human_attention": True,
+                                      "gap_reason": "reviewer_confinement",
+                                      "description": "El revisor no corrio la suite: su confinamiento no admite los temporales del runner."})
+        out.append(("valid_gap_reviewer_confinement", m, True, set()))
+        m = copy.deepcopy(diff)
+        m["residue"]["items"].append({"id": "r4", "class": "execution_gap", "requires_human_attention": True,
+                                      "gap_reason": "unobservable_before_release",
+                                      "description": "El wheel publicado y la pagina del indice recien existen con el tag."})
+        out.append(("valid_gap_unobservable_before_release", m, True, set()))
+
+    return out
+
+
+def _other_gap(item_id: str, **extra) -> dict:
+    return {"id": item_id, "class": "execution_gap", "requires_human_attention": True,
+            "gap_reason": "other", **extra}
+
+
+def _other_gap_cases(diff: dict, mini: dict) -> list[tuple[str, dict, bool, set[str]]]:
+    out: list[tuple[str, dict, bool, set[str]]] = []
+    digest = "sha256:" + "d" * 64
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4", description="El revisor no pudo correr la migracion."))
+    out.append(("valid_full_other_gap_described", m, True, set()))
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4"))
+    out.append(("r15_full_other_gap_without_description", m, False, {"R15"}))
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4", description=" sin  log\n\t "))
+    out.append(("r15_full_other_gap_short_description", m, False, {"R15"}))
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4", description="\u00a0" * 12 + "\u3000" * 3))
+    out.append(("r15_full_other_gap_only_unicode_spaces", m, False, {"R15"}))
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4", description="El revisor no pudo correr la migracion.",
+                                            description_hash=digest))
+    out.append(("r15_description_hash_in_full", m, False, {"R15"}))
+
+    m = copy.deepcopy(mini)
+    m["residue"]["items"].append(_other_gap("r4", description_hash=digest))
+    out.append(("valid_minimized_other_gap_hashed", m, True, set()))
+
+    m = copy.deepcopy(mini)
+    m["residue"]["items"].append(_other_gap("r4"))
+    out.append(("r15_minimized_other_gap_without_hash", m, False, {"R15"}))
+
+    m = copy.deepcopy(mini)
+    m["residue"]["items"][2]["description_hash"] = digest
+    out.append(("r15_description_hash_on_another_reason", m, False, {"R15"}))
+
+    m = copy.deepcopy(mini)
+    m["residue"]["items"].append(_other_gap("r4", description_hash="sha256:" + "d" * 63))
+    out.append(("schema_description_hash_short", m, False, {"schema"}))
+    return out
+
+
+PLAN_EVENT = "3f2a9c1e-8b4d-4e6a-9c7f-1a2b3c4d5e6f"
+
+
+def _row(finding: str, outcome: str, cause: str | None = None) -> dict:
+    row = {"plan_event": PLAN_EVENT, "finding": finding,
+           "commitment_hash": "sha256:" + "c" * 64, "outcome": outcome}
+    if cause:
+        row["cause"] = cause
+    return row
+
+
+def _pair(finding: str) -> dict:
+    return {"plan_event": PLAN_EVENT, "finding": finding}
+
+
+def _unanswered(item_id: str, *findings: str, description: str | None = None) -> dict:
+    item = {"id": item_id, "class": "execution_gap", "requires_human_attention": True,
+            "gap_reason": "commitment_unanswered", "plan_origin": [_pair(f) for f in findings]}
+    if description:
+        item["description"] = description
+    return item
+
+
+WHY = ("La ronda de diff recibio estos compromisos del plan y no dijo nada sobre ellos: "
+       "nadie verifico que el codigo los cumpla.")
+
+
+def _with_followups(diff: dict) -> dict:
+    m = copy.deepcopy(diff)
+    m["findings"][0]["plan_origin"] = [_pair("h2")]
+    m["residue"]["items"].append(_unanswered("r4", "h3", "h4", description=WHY))
+    m["plan_followups"] = [
+        _row("h1", "confirmed"), _row("h2", "finding"),
+        _row("h3", "unanswered", "not_answered"), _row("h4", "unanswered", "not_answered"),
+    ]
+    return m
+
+
+def _plan_followup_cases(plan: dict, diff: dict, mini: dict) -> list[tuple[str, dict, bool, set[str]]]:
+    out: list[tuple[str, dict, bool, set[str]]] = []
+
+    out.append(("valid_diff_plan_followups", _with_followups(diff), True, set()))
+
+    m = copy.deepcopy(mini)
+    m["residue"]["items"].append(_unanswered("r4", "h1"))
+    m["plan_followups"] = [_row("h1", "unanswered", "not_delivered")]
+    out.append(("valid_minimized_plan_followups", m, True, set()))
+
+    m = copy.deepcopy(plan)
+    m["findings"][0]["fix_verification"] = {
+        "type": "closed_in_plan", "reference": "El plan corregido ya no propone la consulta sin indice."}
+    out.append(("valid_plan_closed_in_plan", m, True, set()))
+
+    m = copy.deepcopy(plan)
+    m["findings"][0]["fix_verification"] = {"type": "diff_gate", "reference": "PR del SQL"}
+    out.append(("r14_plan_claims_verified_fix", m, False, {"R14"}))
+
+    m = copy.deepcopy(plan)
+    del m["findings"][0]["description"]
+    out.append(("r14_commitment_without_description", m, False, {"R14"}))
+
+    m = copy.deepcopy(plan)
+    m["findings"][0]["fix_verification"] = {"type": "closed_in_plan", "reference": "   "}
+    out.append(("r14_closed_in_plan_without_reference", m, False, {"R14"}))
+
+    m = copy.deepcopy(plan)
+    m["findings"][5]["fix_verification"] = {"type": "closed_in_plan", "reference": "Cerrado en el plan."}
+    out.append(("r14_closed_in_plan_not_incorporated", m, False, {"R14"}))
+
+    m = copy.deepcopy(diff)
+    m["findings"][0]["fix_verification"] = {"type": "closed_in_plan", "reference": "Cerrado en el plan."}
+    out.append(("r14_closed_in_plan_in_diff", m, False, {"R14"}))
+
+    m = copy.deepcopy(plan)
+    m["plan_followups"] = [_row("h1", "confirmed")]
+    out.append(("r14_followups_outside_diff", m, False, {"R14"}))
+
+    m = _with_followups(diff)
+    m["plan_followups"].append(_row("h1", "confirmed"))
+    out.append(("r14_duplicate_row", m, False, {"R14"}))
+
+    m = _with_followups(diff)
+    del m["findings"][0]["plan_origin"]
+    out.append(("r14_finding_outcome_without_finding", m, False, {"R14"}))
+
+    m = _with_followups(diff)
+    m["plan_followups"].append(_row("h5", "unanswered", "not_answered"))
+    out.append(("r14_unanswered_without_item", m, False, {"R14"}))
+
+    m = _with_followups(diff)
+    m["plan_followups"] = [r for r in m["plan_followups"] if r["finding"] != "h2"]
+    out.append(("r14_claimed_without_row", m, False, {"R14"}))
+
+    m = _with_followups(diff)
+    m["findings"][0]["plan_origin"].append(_pair("h1"))
+    out.append(("r14_confirmed_but_claimed", m, False, {"R14"}))
+
+    m = _with_followups(diff)
+    del m["residue"]["items"][-1]["description"]
+    out.append(("r14_unanswered_without_description", m, False, {"R14"}))
+
+    m = _with_followups(diff)
+    m["plan_followups"][3]["cause"] = "changed_after_round"
+    out.append(("r14_item_mixes_causes", m, False, {"R14"}))
+
+    m = _with_followups(diff)
+    m["residue"]["items"].append(_unanswered("r5", "h4", description=WHY))
+    out.append(("r14_commitment_in_two_items", m, False, {"R14"}))
+
+    m = _with_followups(diff)
+    m["event"]["criticality_level"] = "A"
+    for item in m["residue"]["items"]:
+        if item["class"] == "execution_gap" and item["gap_reason"] != "commitment_unanswered":
+            item["lead_acceptance"] = {"lead": "lider-tecnico", "date": "2026-12-09T12:00:00Z",
+                                       "record": "acta-0042"}
+    out.append(("r5_level_a_unanswered_commitment_without_lead", m, False, {"R5"}))
+
+    m = _with_followups(diff)
+    del m["plan_followups"][2]["cause"]
+    out.append(("schema_unanswered_without_cause", m, False, {"schema"}))
+
+    m = _with_followups(diff)
+    m["plan_followups"][0]["cause"] = "not_answered"
+    out.append(("schema_cause_without_unanswered", m, False, {"schema"}))
+
+    m = _with_followups(diff)
+    m["residue"]["items"][2]["plan_origin"] = [_pair("h5")]
+    out.append(("schema_plan_origin_on_another_gap", m, False, {"schema"}))
+
+    m = _with_followups(diff)
+    del m["residue"]["items"][-1]["plan_origin"]
+    out.append(("schema_commitment_unanswered_without_plan_origin", m, False, {"schema"}))
+
+    m = _with_followups(diff)
+    m["residue"]["items"][-1]["requires_human_attention"] = False
+    out.append(("schema_commitment_unanswered_without_human_attention", m, False, {"schema"}))
+
+    m = _with_followups(diff)
+    m["plan_followups"][0]["plan_event"] = PLAN_EVENT.upper()
+    out.append(("schema_followup_noncanonical_event", m, False, {"schema"}))
+
+    m = _with_followups(diff)
+    m["plan_followups"][0]["commitment_hash"] = "sha256:" + "c" * 63
+    out.append(("schema_followup_short_hash", m, False, {"schema"}))
 
     return out
 

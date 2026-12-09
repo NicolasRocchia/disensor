@@ -14,6 +14,7 @@
 import schemaV02 from "../../spec/residue.schema.v0.2.json";
 import schemaV03 from "../../spec/residue.schema.v0.3.json";
 import schemaV04 from "../../spec/residue.schema.v0.4.json";
+import schemaV05 from "../../spec/residue.schema.v0.5.json";
 import { compilarSchema, validarArtefacto, versionOf } from "./validar.js";
 
 export interface Env {
@@ -31,13 +32,14 @@ export const VALIDADORES = new Map<string, ReturnType<typeof compilarSchema>>(Ob
   "residue/v0.2": compilarSchema(schemaV02 as object),
   "residue/v0.3": compilarSchema(schemaV03 as object),
   "residue/v0.4": compilarSchema(schemaV04 as object),
+  "residue/v0.5": compilarSchema(schemaV05 as object),
 }));
 
 // Espejo de CURRENT_SCHEMA en src/disensor/gate.py (G9). El esquema compartido
 // sigue leyendo versiones superadas para que la historia no se reescriba, pero
 // cada POST es una emision presente: el recibo atesta que el artefacto existe
 // ahora, asi que lo que entra declara la version vigente.
-const ESQUEMA_VIGENTE = "residue/v0.4";
+const ESQUEMA_VIGENTE = "residue/v0.5";
 
 const enc = new TextEncoder();
 

@@ -5,9 +5,11 @@ Worker de ingesta en Cloudflare (Workers mas D1) que recibe artefactos de residu
 ## Estado de verificacion
 
 Verificado en este repo:
-- Conformidad del port TypeScript contra las suites de `spec/vectors`, una por versión del esquema: los 89 vectores de v0.2, v0.3 y v0.4, cada uno bajo las reglas de la versión que declara (`npm run conformidad`): mismo veredicto y mismas etiquetas de regla que la implementacion de referencia en Python, por vector. Más los 28 casos de `spec/version_ordinality.json` (19 de forma del identificador y 9 de ordinalidad), que fijan la forma del identificador de versión y qué reglas alcanzan a qué declaración: es donde las dos implementaciones se habían separado sin que nada lo dijera. El runner falla si una versión conocida no tiene vectores que la declaren, porque si no el claim de dos implementaciones se vacía en silencio.
+- Conformidad del port TypeScript contra las suites de `spec/vectors`, una por versión del esquema: los 168 vectores de v0.2, v0.3, v0.4 y v0.5, cada uno bajo las reglas de la versión que declara (`npm run conformidad`): mismo veredicto y mismas etiquetas de regla que la implementacion de referencia en Python, por vector. Más los 28 casos de `spec/version_ordinality.json` (19 de forma del identificador y 9 de ordinalidad), que fijan la forma del identificador de versión y qué reglas alcanzan a qué declaración: es donde las dos implementaciones se habían separado sin que nada lo dijera. El runner falla si una versión conocida no tiene vectores que la declaren, porque si no el claim de dos implementaciones se vacía en silencio.
 - Verificacion cruzada del recibo (`npx tsx scripts/recibo.test.ts`): hash y firma HMAC coinciden con valores calculados por una implementacion independiente en Python.
 - Typecheck estricto (`npm run typecheck`).
+
+Lo que el port no hace a propósito: G10, el seguimiento de los planes. Compara la declaración de diff con los planes que agrega el mismo PR y necesita el rango de git, que la ingesta no tiene. De v0.5 cubre lo que se ve en una sola declaración: R14 y R15.
 
 No verificado todavia (se estrena con `wrangler dev`): el handler HTTP contra D1 real, el flujo de tokens y el conflicto 409. Es deliberado: el nucleo con riesgo de divergencia esta blindado por vectores; el pegamento HTTP se prueba contra la plataforma real, no contra un mock que mentiria.
 
