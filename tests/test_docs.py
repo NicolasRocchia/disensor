@@ -1001,25 +1001,42 @@ def test_the_published_cost_matches_the_corpus_up_to_its_date():
 def test_the_short_path_of_each_readme_ends_in_the_report():
     from disensor.guide import guide_text
 
+    def comandos(bloque):
+        return [c for c in (l.split("#")[0].strip() for l in bloque.splitlines()) if c]
+
+    def bloques_bash(texto):
+        return re.findall(r"^```bash\n(.*?)^```", texto, re.S | re.M)
+
     for path in [p for p in DOCS if p.name.startswith("README")]:
         texto = path.read_text(encoding="utf-8")
-        bloques = re.findall(r"^```bash\n(.*?)^```", texto, re.S | re.M)
-        comandos = [l.split("#")[0].strip() for l in bloques[0].splitlines()]
-        comandos = [c for c in comandos if c]
-        assert comandos[0] == "pip install disensor" and comandos[-1] == "disensor report --open", path.name
+        inicio = re.search(r"^## (?:Quick start|Uso rápido)\s*$", texto, re.M)
+        assert inicio, f"{path.name}: no tiene la sección del camino corto"
+        fin = texto.index("\n## ", inicio.end())
+        bloques = bloques_bash(texto[inicio.end():fin])
+        del_dueno = comandos(bloques[0])
+        camino = [c for b in bloques for c in comandos(b)]
+        assert camino[0] == "pip install disensor" and camino[-1] == "disensor report --open", path.name
         orden = [
-            "disensor init", "git add .claude", "disensor reviewer add", "disensor reviewer consent",
-            "disensor round", "disensor new", "disensor validate", "git add .residue", "disensor gate",
+            "disensor init", "git add .claude", "disensor reviewer add", "disensor reviewer login",
+            "disensor reviewer consent", "disensor round", "disensor new", "disensor validate",
+            "git add .residue", "disensor gate",
         ]
-        posiciones = [next(i for i, c in enumerate(comandos) if c.startswith(paso)) for paso in orden]
+        posiciones = [next(i for i, c in enumerate(camino) if c.startswith(paso)) for paso in orden]
         assert posiciones == sorted(posiciones), f"{path.name}: el camino corto está fuera de orden"
-        assert not any(c.startswith(("disensor prompt", "disensor pack")) for c in comandos), (
+        assert any(c.startswith("disensor reviewer consent") for c in del_dueno), (
+            f"{path.name}: el consentimiento no está entre los pasos del dueño"
+        )
+        ronda = ("disensor round", "disensor new", "disensor validate", "disensor gate")
+        assert not any(c.startswith(ronda) for c in del_dueno), (
+            f"{path.name}: los pasos del dueño corren la ronda, que es del agente"
+        )
+        assert not any(c.startswith(("disensor prompt", "disensor pack")) for c in camino), (
             f"{path.name}: el camino corto mezcla la ronda manual"
         )
-        assert texto.index(bloques[0]) < texto.index("<!-- example-from:"), (
+        assert fin < texto.index("<!-- example-from:"), (
             f"{path.name}: el camino corto quedó debajo del ejemplo del registro"
         )
-        assert any("--no-workflow" in b and "disensor report --open" in b for b in bloques[1:]), (
+        assert any("--no-workflow" in b and "disensor report --open" in b for b in bloques_bash(texto[fin:])), (
             f"{path.name}: la sección de prueba sin CI no llega al informe"
         )
 

@@ -1,0 +1,93 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "bddc8450-e35f-4f30-99dc-25104fd54c7a",
+    "created_at": "2026-12-09T16:18:05-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "a36413b8b0f9bea6d8da15c32727a4b65f74e0e2",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "2c1664d8ee80d782528243d65cc0ef214dd952d7"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-opus-5-5"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "unobservable_before_release",
+        "requires_human_attention": false,
+        "description": "La página de PyPI se renderiza desde README.md recién al publicar, y el Uso rápido ahora pone el camino manual dentro de un bloque details con summary. Si el renderizador de PyPI no admite esas etiquetas, las saca y deja el contenido a la vista, así que no se pierde texto; lo que no se pudo ver es cuál de las dos cosas pasa: readme_renderer no está instalado en esta máquina y no se descargó."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": true,
+        "description": "El renderizado de GitHub no se observó antes de declarar: el bloque details de los dos README y los enlaces nuevos a #the-orchestrated-round y #la-ronda-orquestada se ven recién en la rama del PR. Lo verificado en local es la forma que leen los tests: las cercas en columna cero, la misma forma y los mismos comandos bash entre los dos idiomas, y los dos títulos existen en su README."
+      },
+      {
+        "id": "r3",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "Las 12 pruebas salteadas en Windows no corrieron: el revisor corrió la suite entera sobre a36413b (1256 passed) y el generador, la misma suite antes de partir el cambio en dos commits y los tests de documentación sobre cada commit; las cubren los jobs de Linux y macOS. El confinamiento se verificó con git status limpio antes y después de la ronda, que no ve archivos ignorados: el .pytest_cache que el revisor encontró se creó a las 19:03Z por una corrida del generador, antes de que la ronda empezara."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 420
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:8177c6eec7e4bc0f67ebf44415cac1b9b76abd0ab4d85ee79c70a001f02aeed2",
+      "report_hash": "sha256:1ee5a8b90f4f7a6ad3f4b90ceda4dac38a4454529b987e518803f03c7802ed25",
+      "reviewer_seconds": 321,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
