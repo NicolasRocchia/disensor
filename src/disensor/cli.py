@@ -132,13 +132,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     gate = sub.add_parser(
         "gate",
-        help="CI gate: validates the declarations this PR adds and applies policy G1 to G9.",
+        help="CI gate: validates the declarations this PR adds and applies policy G1 to G10.",
         # `help` solo se ve en el listado de `disensor --help`; `description` es lo
         # que muestra `disensor gate --help`, que es donde alguien mira cuando
         # quiere saber que hace este subcomando.
         description=(
             "CI gate: validates the residue declarations this PR adds and applies policy "
-            "G1 to G9. Everything it decides comes from git objects in the merge-base..head "
+            "G1 to G10. Everything it decides comes from git objects in the merge-base..head "
             "range, never from the working tree."
         ),
     )

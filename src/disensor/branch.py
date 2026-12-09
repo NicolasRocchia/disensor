@@ -12,8 +12,9 @@ Each merge is judged the way the gate judged the PR it closed, with the gate's
 own functions over the same context: first parent as base, second parent as
 head, the range from their merge base, the policy of the tip. Whether a review
 was demanded comes from `classify_requirement`; each declaration the PR added
-goes through `judge_artifact` (G2 to G5, G8) and coverage through
-`evaluate_coverage` (G1, G6, G7). The one check left out is G9, the current
+goes through `judge_artifact` (G2 to G5, G8), coverage through
+`assess_coverage` (G1, G6, G7) and the plan follow-up through
+`assess_followups` (G10). The one check left out is G9, the current
 schema version: a superseded schema was the one in force when an old merge
 happened, and G9 exists to keep new evidence current, not to rewrite what the
 history looks like. They are still today's gates: a merge older than one of
@@ -214,10 +215,11 @@ def _judge_merge(out: Coverage, oid: str, parents: list[str], when: datetime, su
         gate.judge_artifact(artifact, path, config, historical, mb, head, repo, current_schema=False)
         artifacts.append(artifact)
     usable = [a for a in artifacts if a.valid]
-    coverage_errors, _notes, _demanding = gate.evaluate_coverage(
+    coverage = gate.assess_coverage(
         usable, ordinary, config, evidence_root, config_path,
         gate.pr_declarations(artifacts, new_paths, evidence_root, mb, head, repo),
     )
+    coverage_errors = coverage.errors + gate.assess_followups(artifacts, coverage.witnesses).errors
     if requirement.code == "no_common_gate":
         errors.insert(0, requirement.reason)
     rejected = [a for a in artifacts if not a.valid]
