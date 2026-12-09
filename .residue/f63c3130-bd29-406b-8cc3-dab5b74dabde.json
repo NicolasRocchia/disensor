@@ -1,0 +1,86 @@
+{
+  "schema": "residue/v0.4",
+  "profile": "full",
+  "event": {
+    "event_id": "f63c3130-bd29-406b-8cc3-dab5b74dabde",
+    "created_at": "2026-12-09T13:08:08-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "d2593a0ea21635de4dc1418ff7c410a0aa1c3920",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "145135b68f36d6514bc6889f127c0843d0e33113"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-opus-5-5"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "Lo que solo muestra la release no corrió en este evento: el build desde el commit del merge, twine check, el humo en un venv limpio y la publicación en PyPI por el tag van después del merge, como en las releases anteriores. Las cifras que el CHANGELOG cita (de 124 a 25 segundos del informe por lotes) son las medidas en el PR #210, no se volvieron a medir. Que una ronda sin compromisos arme el mismo paquete que en la 0.17.0 se apoya en los cuatro pack_hash que fijan los tests, iguales en 0bb9541 y acá; el prompt_hash de las tres consignas se comparó entre el disensor 0.17.0 de pip y este árbol, y coincide."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "El revisor corrió la suite completa (1256 passed, 12 skipped) y las pruebas del plano de evidencia, pero su typecheck no llegó al compilador con el Node 16 de la máquina; el generador lo corrió con Node 22 y pasó, y lo corre también el job conformidad-ts del CI. Las 12 pruebas salteadas en Windows las cubren los jobs de tests de Linux y macOS. El confinamiento se verificó con git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 407
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 6,
+      "pack_hash": "sha256:3572ac9e8bc883350fda01785a2382d6f047b9bdf5b1caf2c708f3d68228e798",
+      "report_hash": "sha256:69020d4002602716c0bfb6fd3bb06975cc64a8a4ed8e6db981bb722a8f92d290",
+      "reviewer_seconds": 330,
+      "consent": {
+        "recorded": false
+      }
+    }
+  }
+}
