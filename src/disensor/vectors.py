@@ -334,6 +334,11 @@ def cases() -> list[tuple[str, dict, bool, set[str]]]:
     if applies_from(CURRENT, "residue/v0.5"):
         out.extend(_plan_followup_cases(plan, diff, mini))
         out.extend(_other_gap_cases(diff, mini))
+        m = copy.deepcopy(diff)
+        m["residue"]["items"].append({"id": "r4", "class": "execution_gap", "requires_human_attention": True,
+                                      "gap_reason": "unobservable_before_release",
+                                      "description": "El wheel publicado y la pagina del indice recien existen con el tag."})
+        out.append(("valid_gap_unobservable_before_release", m, True, set()))
 
     return out
 

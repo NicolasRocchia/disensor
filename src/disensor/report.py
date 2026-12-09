@@ -88,6 +88,8 @@ QUEUE = [
      "huecos de ejecución que piden atención humana"),
     ("gap:third_party_no_test_environment", "No se pudo ejecutar: tercero sin entorno de prueba",
      "huecos de ejecución que piden atención humana"),
+    ("gap:unobservable_before_release", "No se pudo ejecutar: no se observa antes de la release",
+     "huecos de ejecución que piden atención humana"),
     ("gap:other", "No se pudo ejecutar: otro motivo", "huecos de ejecución que piden atención humana"),
     ("gap:commitment_unanswered", "No se pudo ejecutar: compromiso del plan sin respuesta",
      "compromisos de un plan que la ronda de diff no contestó"),
@@ -136,6 +138,7 @@ CLASS_NAME = {
 GAP_REASON_NAME = {
     "environment_not_reproducible": "entorno no reproducible",
     "third_party_no_test_environment": "tercero sin entorno de prueba",
+    "unobservable_before_release": "no se observa antes de la release",
     "other": "otro motivo",
     "commitment_unanswered": "compromiso del plan sin respuesta",
 }

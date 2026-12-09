@@ -131,3 +131,10 @@ def test_the_report_shows_where_the_description_of_a_minimized_other_gap_is():
     leidas, ilegibles = read_declarations([("m.json", json.dumps(mini))])
     html = render_declarations(aggregate(leidas, ilegibles))
     assert f'Descripción guardada aparte, por el perfil minimizado: <span class="ruta">{digest}</span>' in html
+
+
+def test_v04_does_not_know_the_gap_reason_unobservable_before_release():
+    viejo = load("example_2_diff_gate.json", "v0.4")
+    viejo["residue"]["items"].append({"id": "r9", "class": "execution_gap", "gap_reason": "unobservable_before_release",
+                                      "requires_human_attention": True, "description": "El wheel publicado y la pagina del indice recien existen con el tag."})
+    assert any("[schema]" in e for e in validate_artifact(viejo))
