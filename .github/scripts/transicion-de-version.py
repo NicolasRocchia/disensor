@@ -44,7 +44,8 @@ def judge(old: str, new: str, output: str, code: int) -> list[str]:
 
 def verdict(old: str, new: str, outcome: str, output: str, code: int) -> list[str]:
     if old == new:
-        return [] if outcome == "success" else [f"la Action terminó en {outcome} en un PR que no cambia la versión"]
+        return [] if outcome == "success" else [
+            f"la Action terminó en {outcome} con el gate fijado y este árbol en la misma versión ({new})"]
     return judge(old, new, output, code)
 
 

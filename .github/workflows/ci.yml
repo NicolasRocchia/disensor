@@ -70,25 +70,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      # Un PR que cambia la version vigente del esquema no tiene declaracion
-      # que satisfaga a los dos gates: el fijado de residuo exige la version
-      # anterior y el de este arbol la rechaza por G9. Solo ahi la Action
-      # puede fallar, y el ultimo paso comprueba que el rechazo sea solo ese;
-      # en cualquier otro PR, ese paso falla si la Action fallo.
+      # Mientras el gate fijado en disensor.yml emita una version del esquema
+      # anterior a la de este arbol, no hay declaracion que satisfaga a los
+      # dos: residuo exige la del pin y el gate de este arbol la rechaza por
+      # G9. La ventana dura desde el PR que cambia CURRENT hasta el que sube el
+      # pin. Solo ahi la Action puede fallar, y el ultimo paso comprueba que el
+      # rechazo sea solo ese; fuera de la ventana, ese paso falla si la Action
+      # fallo.
       - id: version
         shell: bash
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          current() {
-            git show "$1:src/disensor/rules.py" | sed -n 's/^CURRENT = "\(residue\/v[0-9][0-9.]*\)"$/\1/p'
-          }
-          from=$(current "$(git merge-base "$BASE" "$HEAD")")
-          to=$(current "$HEAD")
+          current='s/^CURRENT = "\(residue\/v[0-9][0-9.]*\)"$/\1/p'
+          pin=$(sed -n 's/^ *- uses: NicolasRocchia\/disensor@\([0-9a-f]\{40\}\) .*$/\1/p' .github/workflows/disensor.yml)
+          if [ -z "$pin" ]; then
+            echo "::error::disensor.yml no fija NicolasRocchia/disensor por SHA"
+            exit 1
+          fi
+          from=$(git show "$pin:src/disensor/rules.py" | sed -n "$current")
+          to=$(sed -n "$current" src/disensor/rules.py)
           if [ -z "$from" ] || [ -z "$to" ]; then
-            echo "::error::rules.py sin CURRENT legible (merge-base: '$from', head: '$to')"
+            echo "::error::sin CURRENT legible (pin '$pin': '$from', este arbol: '$to')"
             exit 1
           fi
           echo "from=$from" >> "$GITHUB_OUTPUT"

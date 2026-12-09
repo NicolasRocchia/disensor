@@ -83,7 +83,7 @@ def test_without_a_change_of_version_the_job_keeps_the_verdict_of_the_action(tmp
     r = run_script(CURRENT, CURRENT, outcome, str(tmp_path / "no-existe.txt"), "0")
     assert r.returncode == expected, r.stdout
     assert transicion.verdict(CURRENT, CURRENT, outcome, "", 0) == ([] if expected == 0 else [
-        f"la Action terminó en {outcome} en un PR que no cambia la versión"])
+        f"la Action terminó en {outcome} con el gate fijado y este árbol en la misma versión ({CURRENT})"])
 
 
 def test_with_a_change_of_version_the_outcome_of_the_action_does_not_decide(superseded_output):
@@ -101,7 +101,7 @@ def test_the_workflow_reads_current_and_the_venv_the_action_builds():
     action = (ROOT / "action.yml").read_text(encoding="utf-8")
     rules = (ROOT / "src" / "disensor" / "rules.py").read_text(encoding="utf-8")
 
-    assert r"""sed -n 's/^CURRENT = "\(residue\/v[0-9][0-9.]*\)"$/\1/p'""" in ci
+    assert r"""current='s/^CURRENT = "\(residue\/v[0-9][0-9.]*\)"$/\1/p'""" in ci
     assert re.findall(r'^CURRENT = "(residue/v[0-9][0-9.]*)"$', rules, re.M) == [CURRENT]
     assert "VENV: ${{ runner.temp }}/disensor-venv" in action
     assert "${{ runner.temp }}/disensor-venv/${{ runner.os == 'Windows' && 'Scripts/python.exe' || 'bin/python' }}" in ci
@@ -111,3 +111,24 @@ def test_the_workflow_reads_current_and_the_venv_the_action_builds():
     assert "        continue-on-error: true\n        with:\n          python-version: ${{ matrix.python-version }}" in ci
     assert "OUTCOME: ${{ steps.gate.outcome }}" in ci
     assert '"$FROM" "$TO" "$OUTCOME" "$OUTPUT" "$code"' in ci
+
+
+PIN_SED = r"""sed -n 's/^ *- uses: NicolasRocchia\/disensor@\([0-9a-f]\{40\}\) .*$/\1/p' .github/workflows/disensor.yml"""
+PIN = re.compile(r"^ *- uses: NicolasRocchia/disensor@([0-9a-f]{40}) .*$", re.M)
+
+
+def test_the_transition_is_measured_against_the_version_of_the_pinned_gate():
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert PIN_SED in ci
+    assert 'git show "$pin:src/disensor/rules.py"' in ci
+    assert '-z "$pin"' in ci, "un pin vacio haria que git show leyera el indice"
+    assert "merge-base" not in ci.split("- id: version", 1)[1].split("- id: gate", 1)[0]
+
+    pins = PIN.findall((ROOT / ".github" / "workflows" / "disensor.yml").read_text(encoding="utf-8"))
+    assert len(pins) == 1, f"disensor.yml tiene que fijar el gate una sola vez por SHA: {pins}"
+
+    shown = subprocess.run(["git", "show", f"{pins[0]}:src/disensor/rules.py"],
+                           cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    if shown.returncode != 0:
+        pytest.skip("el commit fijado no esta en este clon (superficial)")
+    assert len(re.findall(r'^CURRENT = "residue/v[0-9][0-9.]*"$', shown.stdout, re.M)) == 1
