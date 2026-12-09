@@ -126,7 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
     new.set_defaults(func=main_new)
 
     validate = sub.add_parser("validate", aliases=["validar"],
-                              help="Validate artifacts against the schema and rules R0 to R13.")
+                              help="Validate artifacts against the schema and rules R0 to R14.")
     validate.add_argument("files", nargs="+")
     validate.set_defaults(func=main_validate)
 

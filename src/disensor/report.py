@@ -88,6 +88,8 @@ QUEUE = [
     ("gap:third_party_no_test_environment", "No se pudo ejecutar: tercero sin entorno de prueba",
      "huecos de ejecución que piden atención humana"),
     ("gap:other", "No se pudo ejecutar: otro motivo", "huecos de ejecución que piden atención humana"),
+    ("gap:commitment_unanswered", "Compromiso del plan sin respuesta",
+     "compromisos de un plan que la ronda de diff no contestó"),
     ("gap:unstated", "No se pudo ejecutar: motivo no declarado",
      "huecos sin motivo, o con uno que este informe no conoce"),
     ("reviewer", "Sobre el revisor",
@@ -134,6 +136,7 @@ GAP_REASON_NAME = {
     "environment_not_reproducible": "entorno no reproducible",
     "third_party_no_test_environment": "tercero sin entorno de prueba",
     "other": "otro motivo",
+    "commitment_unanswered": "compromiso del plan sin respuesta",
 }
 AGAINST_NAME = {
     "repository": "el repositorio",
@@ -145,6 +148,7 @@ FIX_TYPE_NAME = {
     "diff_gate": "compuerta de diff",
     "specific_test": "test específico",
     "pending_in_diff_gate": "pendiente en la compuerta de diff",
+    "closed_in_plan": "cerrado en el plan",
 }
 GATE_NAME = {"plan": "plan", "diff": "diff", "architecture": "arquitectura"}
 CONFINEMENT_NAME = {

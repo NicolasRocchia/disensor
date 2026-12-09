@@ -2,7 +2,7 @@
 
 Two layers, in the spirit of section 12.2 of the protocol:
   1. JSON Schema: shape and conditional fields.
-  2. Structural rules R0 to R13: coherence a schema cannot express.
+  2. Structural rules R0 to R14: coherence a schema cannot express.
 
 Honest limit, declared in the protocol: the machine detects the empty field
 and the generic marker, not the false declaration. Human sampling remains
@@ -204,6 +204,97 @@ def _independence_errors(a: dict, gen_family: str, error) -> None:
                 "item naming it. The reviewed material could have addressed the reviewer before "
                 "the brief did",
             )
+
+
+def _plan_followup_errors(a: dict, error) -> None:
+    gate = a["event"]["gate"]
+    full = a["profile"] == "full"
+    findings = a.get("findings", [])
+    items = a["residue"].get("items", [])
+    rows = a.get("plan_followups", [])
+
+    for h in findings:
+        kind = (h.get("fix_verification") or {}).get("type")
+        if kind == "closed_in_plan":
+            if gate != "plan":
+                error("R14", f"finding {h['id']}: closed_in_plan only exists in a plan gate declaration")
+            elif h["final_state"] != "incorporated":
+                error("R14", f"finding {h['id']}: closed_in_plan on a finding that was not incorporated")
+            elif not h["fix_verification"].get("reference", "").strip():
+                error("R14", f"finding {h['id']}: closed_in_plan without a reference saying where it closed")
+        if gate == "plan" and h["final_state"] == "incorporated":
+            if kind in ("diff_gate", "specific_test"):
+                error("R14", f"finding {h['id']}: a plan cannot claim a verified fix ({kind}). The fix does "
+                             "not exist yet: the diff round of the same pull request answers it, or it "
+                             "closes in the plan itself with closed_in_plan")
+            elif kind != "closed_in_plan" and full and not h.get("description", "").strip():
+                error("R14", f"finding {h['id']}: an incorporated finding of a plan is a commitment, and "
+                             "without a description there is nothing for the diff round to answer")
+
+    if gate != "diff":
+        if rows:
+            error("R14", "plan_followups only exists in a diff gate declaration")
+        for h in findings:
+            if "plan_origin" in h:
+                error("R14", f"finding {h['id']}: plan_origin only exists in a diff gate declaration")
+        for i in items:
+            if "plan_origin" in i:
+                error("R14", f"item {i['id']}: plan_origin only exists in a diff gate declaration")
+        return
+
+    def key(p: dict) -> tuple[str, str]:
+        return p["plan_event"], p["finding"]
+
+    def show(pair: tuple[str, str]) -> str:
+        return f"{pair[0][:8]}/{pair[1]}"
+
+    by_pair: dict[tuple[str, str], dict] = {}
+    for r in rows:
+        if key(r) in by_pair:
+            error("R14", f"commitment {show(key(r))} has more than one row in plan_followups")
+        else:
+            by_pair[key(r)] = r
+
+    claimed_by_findings: dict[tuple[str, str], list[str]] = {}
+    for h in findings:
+        for p in h.get("plan_origin", []):
+            claimed_by_findings.setdefault(key(p), []).append(h["id"])
+    claimed_by_items: dict[tuple[str, str], list[str]] = {}
+    for i in items:
+        for p in i.get("plan_origin", []):
+            claimed_by_items.setdefault(key(p), []).append(i["id"])
+
+    for pair, ids in sorted(claimed_by_items.items()):
+        if len(ids) > 1:
+            error("R14", f"commitment {show(pair)} is left unanswered by more than one item "
+                         f"({', '.join(ids)}): one item says why")
+
+    for pair, r in sorted(by_pair.items()):
+        outcome = r["outcome"]
+        if outcome == "finding" and pair not in claimed_by_findings:
+            error("R14", f"commitment {show(pair)}: outcome finding, and no finding carries it in plan_origin")
+        if outcome == "unanswered" and pair not in claimed_by_items:
+            error("R14", f"commitment {show(pair)}: outcome unanswered, and no commitment_unanswered "
+                         "item carries it in plan_origin")
+        if outcome != "finding" and pair in claimed_by_findings:
+            error("R14", f"commitment {show(pair)}: findings {', '.join(claimed_by_findings[pair])} "
+                         f"answer it and its row says {outcome}")
+        if outcome != "unanswered" and pair in claimed_by_items:
+            error("R14", f"commitment {show(pair)}: item {', '.join(claimed_by_items[pair])} leaves it "
+                         f"unanswered and its row says {outcome}")
+
+    for pair in sorted((claimed_by_findings.keys() | claimed_by_items.keys()) - by_pair.keys()):
+        error("R14", f"commitment {show(pair)} is claimed in plan_origin and has no row in plan_followups")
+
+    for i in items:
+        if i.get("gap_reason") != "commitment_unanswered":
+            continue
+        causes = {by_pair[key(p)].get("cause") for p in i["plan_origin"] if key(p) in by_pair}
+        if len(causes) > 1:
+            error("R14", f"item {i['id']} groups commitments with different causes "
+                         f"({', '.join(sorted(c for c in causes if c))}): one item per cause")
+        if full and not i.get("description", "").strip():
+            error("R14", f"item {i['id']}: an unanswered commitment without a description of why")
 
 
 def rule_errors(a: dict) -> list[str]:
@@ -413,6 +504,9 @@ def rule_errors(a: dict) -> list[str]:
                 error("R9", f"item {i['id']}: evidence with text or link in the minimized profile (hash only)")
         if a["event"]["repository"].startswith("http"):
             error("R9", "minimized profile with a clear repository URL (use a hash or opaque identifier)")
+
+    if applies_from(a["schema"], "residue/v0.5"):
+        _plan_followup_errors(a, error)
 
     return e
 

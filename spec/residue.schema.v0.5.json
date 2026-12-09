@@ -16,7 +16,7 @@
   "properties": {
     "schema": {
       "const": "residue/v0.5",
-      "description": "Schema version identifier. v0.4 adds declared independence: a round that could not reach another model family is recorded as what it is, a degraded mode with its own residue, instead of being impossible to declare at all."
+      "description": "Schema version identifier. v0.4 adds declared independence: a round that could not reach another model family is recorded as what it is, a degraded mode with its own residue, instead of being impossible to declare at all. v0.5 adds the follow-up of a plan: the incorporated findings of a plan gate declaration are commitments, and the diff gate declaration of the same pull request records what its round did with each one."
     },
     "profile": {
       "enum": [
@@ -371,6 +371,83 @@
         }
       }
     },
+    "plan_followups": {
+      "type": "array",
+      "description": "Diff gate only, from v0.5. One row per commitment of a plan declared in the same pull request: an incorporated finding of a plan gate declaration that did not close in the plan itself. Rule R14 checks the rows against the rest of this declaration; check G10 of the gate checks them against the plans of the pull request.",
+      "items": {
+        "type": "object",
+        "required": [
+          "plan_event",
+          "finding",
+          "commitment_hash",
+          "outcome"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "plan_event": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "minLength": 36,
+            "maxLength": 36,
+            "description": "event_id of the plan gate declaration, as a canonical lowercase UUID."
+          },
+          "finding": {
+            "type": "string",
+            "pattern": "^h[0-9]+$",
+            "description": "id of the incorporated finding in that plan."
+          },
+          "commitment_hash": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "minLength": 71,
+            "maxLength": 71,
+            "description": "sha256 of the commitment/v1 projection of the plan finding: which version of the commitment this row answers."
+          },
+          "outcome": {
+            "enum": [
+              "confirmed",
+              "finding",
+              "unanswered"
+            ],
+            "description": "confirmed: the round had nothing to say about the commitment. finding: it produced a finding of this declaration that carries the pair in plan_origin. unanswered: nobody answered it, and an execution_gap item with gap_reason commitment_unanswered carries the pair."
+          },
+          "cause": {
+            "enum": [
+              "not_answered",
+              "not_delivered",
+              "changed_after_round"
+            ],
+            "description": "With outcome unanswered and only with it. not_answered: the commitment reached the reviewer and the round said nothing about it. not_delivered: it never reached the reviewer (the plan came after the round, the round predates the follow-up, or the plan could not be read). changed_after_round: the commitment changed after the round, so what the reviewer saw is not what the plan says now."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "outcome": {
+                  "const": "unanswered"
+                }
+              },
+              "required": [
+                "outcome"
+              ]
+            },
+            "then": {
+              "required": [
+                "cause"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "cause"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
     "metrics": {
       "type": "object",
       "description": "Aggregates for the calibration panel, defined in section 11 of the protocol. Present in both profiles: they contain no free text.",
@@ -580,7 +657,7 @@
         },
         "fix_verification": {
           "type": "object",
-          "description": "An incorporated finding does not close when the fix is applied but when the fix passed its own verification: a diff gate over that change or a specific test (section 6). Required in the diff gate for the incorporated state (rule R7).",
+          "description": "An incorporated finding does not close when the fix is applied but when the fix passed its own verification: a diff gate over that change or a specific test (section 6). Required in the diff gate for the incorporated state (rule R7). In a plan from v0.5 the fix does not exist yet: an incorporated finding is a commitment the diff round of the same pull request answers, and it carries pending_in_diff_gate or nothing; closed_in_plan, with its reference, says the finding closed in the plan itself and leaves nothing for the diff to follow (rule R14).",
           "required": [
             "type"
           ],
@@ -590,7 +667,8 @@
               "enum": [
                 "diff_gate",
                 "specific_test",
-                "pending_in_diff_gate"
+                "pending_in_diff_gate",
+                "closed_in_plan"
               ]
             },
             "reference": {
@@ -608,6 +686,14 @@
         },
         "evidence": {
           "$ref": "#/$defs/evidence"
+        },
+        "plan_origin": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/plan_pair"
+          },
+          "description": "Diff gate only. The commitments of a plan this finding answers: the diff round found something to say about them, and this finding says it. Each pair has its row in plan_followups with outcome finding (rule R14)."
         }
       },
       "allOf": [
@@ -714,9 +800,10 @@
           "enum": [
             "environment_not_reproducible",
             "third_party_no_test_environment",
-            "other"
+            "other",
+            "commitment_unanswered"
           ],
-          "description": "Required if class = execution_gap."
+          "description": "Required if class = execution_gap. commitment_unanswered, from v0.5: commitments of a plan the diff round did not answer, named in plan_origin; why, is the cause of their rows in plan_followups."
         },
         "lead_acceptance": {
           "type": "object",
@@ -745,6 +832,14 @@
           "type": "string",
           "minLength": 1,
           "description": "reviewer_id this item is about. Required for the two reviewer classes: one item cannot cover several degraded reviewers, or the record stops saying which one carried the risk."
+        },
+        "plan_origin": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/plan_pair"
+          },
+          "description": "Only with gap_reason commitment_unanswered. The commitments of a plan this item leaves unanswered; one item may group several with the same cause, and each has its row in plan_followups with outcome unanswered (rule R14)."
         }
       },
       "allOf": [
@@ -825,6 +920,48 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "gap_reason": {
+                "const": "commitment_unanswered"
+              }
+            },
+            "required": [
+              "gap_reason"
+            ]
+          },
+          "then": {
+            "required": [
+              "plan_origin"
+            ],
+            "properties": {
+              "class": {
+                "const": "execution_gap"
+              },
+              "requires_human_attention": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "plan_origin"
+            ]
+          },
+          "then": {
+            "required": [
+              "gap_reason"
+            ],
+            "properties": {
+              "gap_reason": {
+                "const": "commitment_unanswered"
+              }
+            }
+          }
         }
       ]
     },
@@ -860,6 +997,29 @@
           }
         }
       ]
+    },
+    "plan_pair": {
+      "type": "object",
+      "description": "One commitment of a plan: the event that declared it and the id of the finding in it.",
+      "required": [
+        "plan_event",
+        "finding"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "plan_event": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+          "minLength": 36,
+          "maxLength": 36,
+          "description": "event_id of the plan gate declaration, as a canonical lowercase UUID."
+        },
+        "finding": {
+          "type": "string",
+          "pattern": "^h[0-9]+$",
+          "description": "id of the incorporated finding in that plan."
+        }
+      }
     }
   },
   "allOf": [
