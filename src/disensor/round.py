@@ -38,6 +38,7 @@ from pathlib import Path
 
 from . import __version__, codex_home, gitctx, programs
 from .brief import brief_text, hash_of
+from .commitments import plan_commitments
 from .gate import (
     UNDECIDABLE,
     GateFailure,
@@ -92,7 +93,9 @@ from .reviewers import (
 # adentro para todos cuando los atributos del repositorio le tapan texto a un
 # `git diff` comun, y el NUL escapado. Un v4 o un v5 se siguen leyendo; su
 # `pack_hash` se recomputa con la forma de su ordinal.
-RESULT_VERSION = "disensor/round-result/v6"
+# v7: la ronda de diff lleva los compromisos de los planes del PR, y sin
+# compromisos su texto es el de v6 byte a byte.
+RESULT_VERSION = "disensor/round-result/v7"
 
 # Codigos de salida, uno por desenlace. Un llamador automatizado no deberia
 # tener que leer prosa para saber que paso, y "no se requiere ronda" no puede
@@ -860,6 +863,17 @@ def _round(args, repo: Path) -> int:
         base, head, merge_base = ctx.base_oid, ctx.head_oid, ctx.merge_base
         target_tip = ctx.base_oid
         repository = gitctx.repository_identity(repo)
+        compromisos, diagnosticos = plan_commitments(ctx.new_paths, head, repo)
+        seguimiento = {
+            "evidence_directory": ctx.evidence_root,
+            "commitments": [c.anchor() for c in compromisos],
+            "commitment_diagnostics": [d.as_dict() for d in diagnosticos],
+        }
+        for d in diagnosticos:
+            estado(f"round: {d.path}: {d.detail}; its commitments do not reach the reviewer")
+        if compromisos:
+            estado(f"round: {len(compromisos)} commitment(s) of the plans of this pull request "
+                   "reach the reviewer")
     else:
         # Un plan o una decision de arquitectura no vive en el rango: el
         # disparador ahi es de quien conoce el impacto, y `round` orquesta.
@@ -870,6 +884,7 @@ def _round(args, repo: Path) -> int:
             raise RoundError(f"a {args.gate} gate needs --material")
         base = head = merge_base = target_tip = ""
         repository = gitctx.repository_identity(repo)
+        compromisos, seguimiento = [], None
 
     # --- Los destinos, antes de correr a nadie -------------------------------
     # Se miraban despues del bucle de revisores: un --report que ya existia o
@@ -937,6 +952,7 @@ def _round(args, repo: Path) -> int:
         material_text=material_text,
         brief=brief,
         binaries=vista.reference_binaries if vista else (),
+        commitments=tuple(compromisos),
     )
     hashes = {"prompt_hash": hash_of(brief), "pack_hash": pack_hash(canonical)}
     if material_text is not None:
@@ -1005,7 +1021,7 @@ def _round(args, repo: Path) -> int:
         con_diff = canonical_pack_text(
             args.gate, repository=repository, base=merge_base, head=head, brief=brief,
             diff_text=texto, diff_escaped=escapado, binaries=vista.inline_binaries,
-            attributes_hide=vista.attributes_hide,
+            attributes_hide=vista.attributes_hide, commitments=tuple(compromisos),
         )
         variantes["inline"] = (con_diff, {
             "prompt_hash": hash_of(brief),
@@ -1069,7 +1085,9 @@ def _round(args, repo: Path) -> int:
                 variantes[entrega][0], checkout=str(repo), report=str(candidato),
                 instructions_disabled=(entry.get("hardening") == "verified"),
             )
-            rechazo = inline_refusal(entry, paquete) if entrega == "inline" else None
+            # Los compromisos viajan adentro del paquete aunque el diff vaya por referencia.
+            medir = entrega == "inline" or (compromisos and inline_limit(entry) is not None)
+            rechazo = inline_refusal(entry, paquete) if medir else None
             if rechazo is not None:
                 rechazo.update(independence=independence, material=entrega)
                 attempts.append(rechazo)
@@ -1122,13 +1140,14 @@ def _round(args, repo: Path) -> int:
     if usado is None:
         resultado = _result(
             args, repository, base, head, merge_base, target_tip, hashes, None, None, attempts,
+            followup=seguimiento,
         )
     else:
         entry, independence = usado
         resultado = _result(
             args, repository, base, head, merge_base, target_tip,
             hashes, entry, independence, attempts, report_path=destino,
-            report_digest=file_hash(destino), binaries=binarios,
+            report_digest=file_hash(destino), binaries=binarios, followup=seguimiento,
         )
 
     # El resultado a un archivo se escribe ANTES del ultimo chequeo del arbol,
@@ -1251,6 +1270,7 @@ def _round(args, repo: Path) -> int:
 def _result(
     args, repository, base, head, merge_base, target_tip, hashes,
     entry, independence, attempts, report_path=None, report_digest=None, binaries=(),
+    followup=None,
 ) -> dict:
     """What the runner saw, separated from what it was told.
 
@@ -1286,6 +1306,7 @@ def _result(
                 }
                 for b in binaries
             ],
+            **(followup or {}),
             "tree_unchanged": True,
             "tree_check": (
                 "git status before and after the run, with untracked files and submodules. "

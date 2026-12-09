@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from disensor.cli import build_parser
-from disensor.template import ROUND_RESULT_VERSION, RoundMismatch, from_round
+from disensor.template import ROUND_RESULT_ORDINAL, ROUND_RESULT_VERSION, RoundMismatch, from_round
 
 
 def git(repo: Path, *args: str) -> str:
@@ -200,7 +200,7 @@ def test_the_observed_data_travels_in_the_extension_space(repo: Path, informe: P
     a = from_round(resultado_de(repo, informe), "diff", "B", "full", repo)
     ext = a["extensions"]["dev.disensor.round"]
     assert set(ext) == {"result_version", "pack_hash", "report_hash"}
-    assert ext["result_version"] == 6
+    assert ext["result_version"] == ROUND_RESULT_ORDINAL
     assert ext["pack_hash"].startswith("sha256:")
     assert ext["report_hash"].startswith("sha256:")
 
@@ -254,7 +254,7 @@ def test_an_inline_diff_round_carries_its_material_hash(repo: Path, informe: Pat
     extension, para que un tercero compare el diff que regenera (#152)."""
     r = resultado_de(repo, informe, hashes={"material_hash": "sha256:" + "d" * 64})
     ext = from_round(r, "diff", "B", "full", repo)["extensions"]["dev.disensor.round"]
-    assert ext["result_version"] == 6
+    assert ext["result_version"] == ROUND_RESULT_ORDINAL
     assert ext["material_hash"] == "sha256:" + "d" * 64
 
 

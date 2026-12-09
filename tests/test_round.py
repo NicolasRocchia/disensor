@@ -394,8 +394,10 @@ def test_a_full_round_leaves_the_tree_clean_and_anchors_the_result(
 
     # El resultado lleva la forma vigente del paquete y dice con que version
     # de disensor se armo.
-    assert r["result_version"] == "disensor/round-result/v6"
+    assert r["result_version"] == "disensor/round-result/v7"
     assert r["disensor_version"] == __version__
+    assert r["observed"]["evidence_directory"] == ".residue"
+    assert r["observed"]["commitments"] == [] and r["observed"]["commitment_diagnostics"] == []
     assert r["repository"] == gitctx.normalize_repository("https://github.com/mio/repo.git")
     # Y su pack_hash se recomputa desde el propio resultado: sin la ruta local
     # del worktree, sin la rama y sin la ruta temporal del informe (#73).
@@ -1909,3 +1911,77 @@ def test_a_round_with_a_git_that_cannot_ignore_the_attributes_runs_no_one(
     assert correr(repo, _copiador(tmp_path), monkeypatch, tmp_path) == ronda.ERROR
     assert "2.41 or later" in capsys.readouterr().err
     assert not (tmp_path / "informe.md").exists()
+
+
+PLAN_DEL_PR = Path(__file__).resolve().parents[1] / "spec" / "examples" / "example_1_plan_gate.json"
+
+
+def _con_plan(repo: Path, *, roto: bool = False) -> dict:
+    plan = json.loads(PLAN_DEL_PR.read_text(encoding="utf-8"))
+    evento = plan["event"]["event_id"]
+    (repo / ".residue").mkdir(exist_ok=True)
+    (repo / ".residue" / f"{evento}.json").write_text(json.dumps(plan), encoding="utf-8")
+    if roto:
+        (repo / ".residue" / "1a2b3c4d-0000-4000-8000-000000000000.json").write_text("{", encoding="utf-8")
+    (repo / "b.py").write_text("y = 2\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "plan y codigo")
+    return plan
+
+
+def test_a_diff_round_delivers_the_commitments_of_the_plans_of_the_pull_request(
+    repo: Path, monkeypatch, tmp_path, capsys,
+):
+    from disensor.commitments import commitments_of
+    from disensor.pack import canonical_pack_hash
+
+    plan = _con_plan(repo)
+    evento = plan["event"]["event_id"]
+    esperados, _ = commitments_of(plan, f".residue/{evento}.json")
+    registro = {"reviewers": [dict(
+        entrada("falso", "openai", revisor_falso(tmp_path, "falso", ESCRIBE_Y_SALE_BIEN)), egress="local",
+    )]}
+    assert correr(repo, registro, monkeypatch, tmp_path) == OK
+    r = json.loads((tmp_path / "resultado.json").read_text(encoding="utf-8"))
+    assert r["observed"]["commitments"] == [c.anchor() for c in esperados]
+    assert [c["finding"] for c in r["observed"]["commitments"]] == ["h1", "h2", "h3", "h4"]
+    assert r["hashes"]["pack_hash"] == canonical_pack_hash(
+        "diff", repository=r["repository"], base=r["anchors"]["merge_base_oid"],
+        head=r["anchors"]["head_oid"], commitments=tuple(esperados),
+    )
+    assert "4 commitment(s) of the plans of this pull request reach the reviewer" in capsys.readouterr().err
+
+
+def test_a_candidate_that_does_not_read_is_said_and_the_round_goes_on(repo: Path, monkeypatch, tmp_path, capsys):
+    _con_plan(repo, roto=True)
+    registro = {"reviewers": [dict(
+        entrada("falso", "openai", revisor_falso(tmp_path, "falso", ESCRIBE_Y_SALE_BIEN)), egress="local",
+    )]}
+    assert correr(repo, registro, monkeypatch, tmp_path) == OK
+    r = json.loads((tmp_path / "resultado.json").read_text(encoding="utf-8"))
+    assert len(r["observed"]["commitments"]) == 4
+    assert r["observed"]["commitment_diagnostics"] == [{
+        "path": ".residue/1a2b3c4d-0000-4000-8000-000000000000.json", "reason": "unreadable",
+        "detail": "not a JSON document at the reviewed head",
+    }]
+    assert "its commitments do not reach the reviewer" in capsys.readouterr().err
+
+
+def test_commitments_count_against_the_limit_of_a_reviewer_that_reads_the_range(
+    repo: Path, monkeypatch, tmp_path,
+):
+    registro = {"reviewers": [dict(
+        entrada("falso", "openai", revisor_falso(tmp_path, "falso", ESCRIBE_Y_SALE_BIEN)),
+        egress="local", max_inline_bytes=4000,
+    )]}
+    (repo / "c.py").write_text("z = 3\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "sin plan")
+    assert correr(repo, registro, monkeypatch, tmp_path) == OK, "sin compromisos no se mide nada nuevo"
+
+    (tmp_path / "resultado.json").unlink()
+    (tmp_path / "informe.md").unlink()
+    _con_plan(repo)
+    assert correr(repo, registro, monkeypatch, tmp_path) != OK
+    r = json.loads((tmp_path / "resultado.json").read_text(encoding="utf-8"))
+    assert r["observed"]["attempts"][0]["outcome"] == "material_too_large"

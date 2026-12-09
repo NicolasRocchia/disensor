@@ -479,6 +479,14 @@ def _require_shape(resultado: dict) -> None:
     attempts = observed.get("attempts", [])
     if not isinstance(attempts, list) or not all(isinstance(i, dict) for i in attempts):
         raise malformed("`observed.attempts` is not a list of objects")
+    texts(observed, ("evidence_directory",), "observed.")
+    for key, fields in (("commitments", ("plan_event", "finding", "commitment_hash")),
+                        ("commitment_diagnostics", ("path", "reason", "detail"))):
+        listed = observed.get(key, [])
+        if not isinstance(listed, list) or not all(isinstance(i, dict) for i in listed):
+            raise malformed(f"`observed.{key}` is not a list of objects")
+        for entry in listed:
+            texts(entry, fields, f"observed.{key}[].")
 
     declared = an_object(resultado, "declared", "declared")
     texts(declared, ("reviewer_id", "family", "model", "independence", "hardening"), "declared.")
@@ -517,13 +525,14 @@ FILL_HARDENING_EVIDENCE = (
     "(global AGENTS.md, user skills) may have reached the reviewer before the brief did. "
     "Say what you did about it."
 )
-ROUND_RESULT_VERSION = "disensor/round-result/v6"
-ROUND_RESULT_ORDINAL = 6
-# Un v4 y un v5 se siguen leyendo: la declaracion lleva su ordinal, y con el su
-# `pack_hash` se recomputa con la forma de esa version, no con la de esta.
+ROUND_RESULT_VERSION = "disensor/round-result/v7"
+ROUND_RESULT_ORDINAL = 7
+# Un v4, un v5 y un v6 se siguen leyendo: la declaracion lleva su ordinal, y con
+# el su `pack_hash` se recomputa con la forma de esa version, no con la de esta.
 READABLE_RESULTS = {
     "disensor/round-result/v4": 4,
     "disensor/round-result/v5": 5,
+    "disensor/round-result/v6": 6,
     ROUND_RESULT_VERSION: ROUND_RESULT_ORDINAL,
 }
 

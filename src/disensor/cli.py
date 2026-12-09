@@ -210,6 +210,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Path of the repository (defaults to the working directory). The package "
                            "names it by its origin URL, normalised, and resolves --base and --head "
                            "against it.")
+    pack.add_argument("--directory", "--directorio", default=".residue",
+                      help="Diff gate: the evidence directory, where the plans of the pull request "
+                           "whose commitments travel in the package are read from.")
     pack.add_argument("--output", "--salida", metavar="FILE",
                       help="Write the package to a file, keeping its bytes. The pack_hash printed is "
                            "of the canonical package, delivery lines excluded.")
