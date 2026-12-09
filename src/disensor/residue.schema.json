@@ -793,6 +793,13 @@
           "type": "string",
           "description": "Full profile only."
         },
+        "description_hash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "minLength": 71,
+          "maxLength": 71,
+          "description": "Minimized profile only, from v0.5: the sha256 of the description of an execution gap whose gap_reason is other, kept where the team keeps it. The profile carries no text, and an 'other' gap still has to commit to saying which one it is (rule R15)."
+        },
         "evidence": {
           "$ref": "#/$defs/evidence"
         },
@@ -803,7 +810,7 @@
             "other",
             "commitment_unanswered"
           ],
-          "description": "Required if class = execution_gap. commitment_unanswered, from v0.5: commitments of a plan the diff round did not answer, named in plan_origin; why, is the cause of their rows in plan_followups."
+          "description": "Required if class = execution_gap. other, from v0.5, says which gap it is: a description in the full profile, its description_hash in the minimized one (rule R15). commitment_unanswered, from v0.5: commitments of a plan the diff round did not answer, named in plan_origin; why, is the cause of their rows in plan_followups."
         },
         "lead_acceptance": {
           "type": "object",

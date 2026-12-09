@@ -49,6 +49,19 @@ export function erroresSchema(a: Artifact, validar: ValidateFunction): string[] 
   );
 }
 
+const OTHER_GAP_MIN_CHARS = 10;
+// El mismo conjunto que rules.py: el \s de JS y str.isspace no coinciden.
+const WHITESPACE = new Set([
+  ..." \t\n\v\f\r\u00a0\u1680\u2028\u2029\u202f\u205f\u3000",
+  ...Array.from({ length: 11 }, (_, k) => String.fromCodePoint(0x2000 + k)),
+]);
+
+export function visibleChars(text: string): number {
+  let n = 0;
+  for (const ch of text) if (!WHITESPACE.has(ch)) n++;
+  return n;
+}
+
 export function erroresReglas(a: Artifact): string[] {
   const e: string[] = [];
   const error = (rule: string, msg: string) => e.push(`[${rule}] ${msg}`);
@@ -428,6 +441,25 @@ export function erroresReglas(a: Artifact): string[] {
         if (full && blank(i.description)) {
           error("R14", `item ${i.id}: an unanswered commitment without a description of why`);
         }
+      }
+    }
+
+    const minimized = profile === "minimized";
+    for (const i of items) {
+      const other = i.class === "execution_gap" && i.gap_reason === "other";
+      if ("description_hash" in i && !(minimized && other)) {
+        error("R15", `item ${i.id}: description_hash stands only for the description of an `
+                     + "'other' execution gap in the minimized profile");
+      }
+      if (!other) continue;
+      if (minimized) {
+        if (!("description_hash" in i)) {
+          error("R15", `item ${i.id}: an 'other' execution gap in the minimized profile carries `
+                       + "description_hash, the sha256 of its description kept aside");
+        }
+      } else if (visibleChars(typeof i.description === "string" ? i.description : "") < OTHER_GAP_MIN_CHARS) {
+        error("R15", `item ${i.id}: an 'other' execution gap needs a description of at least `
+                     + `${OTHER_GAP_MIN_CHARS} characters besides whitespace: 'other' does not say which gap`);
       }
     }
   }

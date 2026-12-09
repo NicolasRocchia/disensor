@@ -4,7 +4,7 @@ The vectors are the shared source of truth across implementations of the
 validator (the Python reference, the TypeScript one of the evidence plane,
 and those to come). Each vector is an artifact plus the expected verdict:
 valid or not, and the set of rule labels that must fire (the label "schema"
-for shape errors, R0 to R14 for structural rules).
+for shape errors, R0 to R15 for structural rules).
 
 Labels are compared, not messages: messages are free per implementation;
 labels cannot diverge.
@@ -333,7 +333,56 @@ def cases() -> list[tuple[str, dict, bool, set[str]]]:
 
     if applies_from(CURRENT, "residue/v0.5"):
         out.extend(_plan_followup_cases(plan, diff, mini))
+        out.extend(_other_gap_cases(diff, mini))
 
+    return out
+
+
+def _other_gap(item_id: str, **extra) -> dict:
+    return {"id": item_id, "class": "execution_gap", "requires_human_attention": True,
+            "gap_reason": "other", **extra}
+
+
+def _other_gap_cases(diff: dict, mini: dict) -> list[tuple[str, dict, bool, set[str]]]:
+    out: list[tuple[str, dict, bool, set[str]]] = []
+    digest = "sha256:" + "d" * 64
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4", description="El revisor no pudo correr la migracion."))
+    out.append(("valid_full_other_gap_described", m, True, set()))
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4"))
+    out.append(("r15_full_other_gap_without_description", m, False, {"R15"}))
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4", description=" sin  log\n\t "))
+    out.append(("r15_full_other_gap_short_description", m, False, {"R15"}))
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4", description="\u00a0" * 12 + "\u3000" * 3))
+    out.append(("r15_full_other_gap_only_unicode_spaces", m, False, {"R15"}))
+
+    m = copy.deepcopy(diff)
+    m["residue"]["items"].append(_other_gap("r4", description="El revisor no pudo correr la migracion.",
+                                            description_hash=digest))
+    out.append(("r15_description_hash_in_full", m, False, {"R15"}))
+
+    m = copy.deepcopy(mini)
+    m["residue"]["items"].append(_other_gap("r4", description_hash=digest))
+    out.append(("valid_minimized_other_gap_hashed", m, True, set()))
+
+    m = copy.deepcopy(mini)
+    m["residue"]["items"].append(_other_gap("r4"))
+    out.append(("r15_minimized_other_gap_without_hash", m, False, {"R15"}))
+
+    m = copy.deepcopy(mini)
+    m["residue"]["items"][2]["description_hash"] = digest
+    out.append(("r15_description_hash_on_another_reason", m, False, {"R15"}))
+
+    m = copy.deepcopy(mini)
+    m["residue"]["items"].append(_other_gap("r4", description_hash="sha256:" + "d" * 63))
+    out.append(("schema_description_hash_short", m, False, {"schema"}))
     return out
 
 

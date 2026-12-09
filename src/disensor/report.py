@@ -334,6 +334,7 @@ def normalize(name: str, raw: dict) -> dict:
             "refutation_type": it.get("refutation_type"),
             "attention": bool(it.get("requires_human_attention")),
             "description": it.get("description"),
+            "description_hash": it.get("description_hash"),
             "finding_ref": it.get("finding_ref"),
             "reviewer_ref": it.get("reviewer_ref"),
             "evidence_link": evidence.get("link") if isinstance(evidence, dict) else None,
@@ -838,6 +839,9 @@ def _item_row(it: dict, model: Model, index: int | None = None) -> str:
         extra = " · " + ("interpretativa" if it["refutation_type"] == "interpretive" else "verificable")
     if it["description"]:
         text = f'<div class="txt">{E(it["description"])}</div>'
+    elif it["description_hash"]:
+        text = ('<div class="txt mudo">Descripción guardada aparte, por el perfil minimizado: '
+                f'<span class="ruta">{E(it["description_hash"])}</span></div>')
     else:
         text = ('<div class="txt mudo">Sin descripción: perfil minimizado. Quedan la clase, la atención '
                 'humana y de qué declaración salió.</div>')

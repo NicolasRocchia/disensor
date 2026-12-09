@@ -611,8 +611,9 @@ FILL_BINARIES = (
 FILL_BINARIES_MINIMIZED = (
     "FILL_IN: {n} file(s) reached the reviewer as a binary marker, so their content was not in "
     "its diff; the round result names them under observed.binary_files. Delete this item if "
-    "the reviewer read both sides from the checkout, and otherwise delete this description, "
-    "which the minimized profile does not admit."
+    "the reviewer read both sides from the checkout. Otherwise write which files went unread "
+    "where your team keeps that record, put its sha256 in description_hash (disensor hash "
+    "<file>), and delete this description, which the minimized profile does not admit."
 )
 FILL_HARDENING_EVIDENCE = (
     "FILL_IN: the round declared verified hardening, but its result carries no evidence that "

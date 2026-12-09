@@ -98,3 +98,36 @@ def test_a_blank_description_does_not_answer_for_an_unanswered_commitment(diff):
     clean["residue"]["items"][-1]["description"] = (
         "La ronda recibio el compromiso y no lo contesto: nadie verifico que el codigo lo cumpla.")
     assert validate_artifact(clean) == []
+
+
+def test_r15_does_not_reach_an_other_gap_declared_under_v04():
+    viejo = load("example_2_diff_gate.json", "v0.4")
+    viejo["residue"]["items"].append({"id": "r9", "class": "execution_gap", "gap_reason": "other",
+                                      "requires_human_attention": True})
+    assert validate_artifact(viejo) == []
+
+
+def test_whitespace_is_the_set_both_implementations_share():
+    from disensor.rules import visible_chars
+
+    assert visible_chars("\u00a0\u3000\u2009 \t\n") == 0
+    assert visible_chars("\u0085\ufeff") == 2, "str.isspace y el \\s de JS los cuentan distinto"
+
+
+def test_a_minimized_template_says_where_the_description_of_its_binaries_goes():
+    from disensor.template import FILL_BINARIES_MINIMIZED
+
+    assert "description_hash" in FILL_BINARIES_MINIMIZED
+
+
+def test_the_report_shows_where_the_description_of_a_minimized_other_gap_is():
+    from disensor.report import aggregate, read_declarations, render_declarations
+
+    mini = load("example_3_minimized_profile.json")
+    digest = "sha256:" + "d" * 64
+    mini["residue"]["items"].append({"id": "r4", "class": "execution_gap", "gap_reason": "other",
+                                     "requires_human_attention": True, "description_hash": digest})
+    assert validate_artifact(mini) == []
+    leidas, ilegibles = read_declarations([("m.json", json.dumps(mini))])
+    html = render_declarations(aggregate(leidas, ilegibles))
+    assert f'Descripción guardada aparte, por el perfil minimizado: <span class="ruta">{digest}</span>' in html

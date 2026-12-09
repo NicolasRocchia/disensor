@@ -6,7 +6,7 @@ That is the difference between asking "does this repository contain a valid
 declaration" and asking "did this PR declare what it is merging", which is the
 only question worth a green check.
 
-Per artifact (on top of R0 to R14 of rules.py):
+Per artifact (on top of R0 to R15 of rules.py):
   G2: the artifact level matches the level declared in the repository.
   G3: Level A blocked while governance is not validated (section 3.1).
   G4: confinement policy per level (section 10).

@@ -68,6 +68,15 @@
     "schema_commitment_unanswered_without_plan_origin",
     "schema_commitment_unanswered_without_human_attention",
     "schema_followup_noncanonical_event",
-    "schema_followup_short_hash"
+    "schema_followup_short_hash",
+    "valid_full_other_gap_described",
+    "r15_full_other_gap_without_description",
+    "r15_full_other_gap_short_description",
+    "r15_full_other_gap_only_unicode_spaces",
+    "r15_description_hash_in_full",
+    "valid_minimized_other_gap_hashed",
+    "r15_minimized_other_gap_without_hash",
+    "r15_description_hash_on_another_reason",
+    "schema_description_hash_short"
   ]
 }

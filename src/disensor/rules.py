@@ -2,7 +2,7 @@
 
 Two layers, in the spirit of section 12.2 of the protocol:
   1. JSON Schema: shape and conditional fields.
-  2. Structural rules R0 to R14: coherence a schema cannot express.
+  2. Structural rules R0 to R15: coherence a schema cannot express.
 
 Honest limit, declared in the protocol: the machine detects the empty field
 and the generic marker, not the false declaration. Human sampling remains
@@ -297,6 +297,35 @@ def _plan_followup_errors(a: dict, error) -> None:
             error("R14", f"item {i['id']}: an unanswered commitment without a description of why")
 
 
+OTHER_GAP_MIN_CHARS = 10
+# El mismo conjunto que el port TS: str.isspace y el \s de JS no coinciden
+# (U+0085, U+FEFF), y una regla que mide lo blanco distinto en cada lado diverge.
+WHITESPACE = frozenset(" \t\n\v\f\r\u00a0\u1680\u2028\u2029\u202f\u205f\u3000"
+                       + "".join(chr(c) for c in range(0x2000, 0x200B)))
+
+
+def visible_chars(text: str) -> int:
+    return sum(ch not in WHITESPACE for ch in text)
+
+
+def _other_gap_errors(a: dict, error) -> None:
+    minimized = a["profile"] == "minimized"
+    for i in a["residue"].get("items", []):
+        other = i["class"] == "execution_gap" and i.get("gap_reason") == "other"
+        if "description_hash" in i and not (minimized and other):
+            error("R15", f"item {i['id']}: description_hash stands only for the description of an "
+                         "'other' execution gap in the minimized profile")
+        if not other:
+            continue
+        if minimized:
+            if "description_hash" not in i:
+                error("R15", f"item {i['id']}: an 'other' execution gap in the minimized profile carries "
+                             "description_hash, the sha256 of its description kept aside")
+        elif visible_chars(i.get("description", "")) < OTHER_GAP_MIN_CHARS:
+            error("R15", f"item {i['id']}: an 'other' execution gap needs a description of at least "
+                         f"{OTHER_GAP_MIN_CHARS} characters besides whitespace: 'other' does not say which gap")
+
+
 def rule_errors(a: dict) -> list[str]:
     """Structural rules over an artifact already valid against the schema."""
     e: list[str] = []
@@ -507,6 +536,7 @@ def rule_errors(a: dict) -> list[str]:
 
     if applies_from(a["schema"], "residue/v0.5"):
         _plan_followup_errors(a, error)
+        _other_gap_errors(a, error)
 
     return e
 
