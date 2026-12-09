@@ -15,6 +15,8 @@ import uuid
 
 from . import gitctx
 from pathlib import Path
+from .commitments import plan_commitments
+from .gate import GateFailure, _was_declaration, canonical_repo_path, classify_changes
 from .reviewers import CATALOG
 from .rules import CURRENT
 
@@ -100,7 +102,8 @@ def main_new(args) -> int:
             if origenes.count("-") > 1:
                 raise RoundMismatch("standard input carries one result, so only one --round can be -")
             resultados = [_read_result(origen) for origen in origenes]
-            a = from_round(resultados[-1], args.gate, args.level, args.profile, Path.cwd())
+            a = from_round(resultados[-1], args.gate, args.level, args.profile, Path.cwd(),
+                           directory=args.directory)
             if len(resultados) > 1:
                 a["extensions"]["dev.disensor.rounds"] = event_rounds(resultados, args.profile, Path.cwd())
         except (RoundMismatch, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -113,6 +116,10 @@ def main_new(args) -> int:
     # .gitattributes la declaracion se versionaba asi (#82).
     path.write_bytes((json.dumps(a, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     print(f"Template created: {path}")
+    pendientes = len(a.get("plan_followups", []))
+    if pendientes:
+        print(f"Preloaded {pendientes} commitment(s) of the plans of this pull request as unanswered: "
+              "mark each one confirmed, carry it to a finding with plan_origin, or say why it stays open.")
     print("Fill in the FILL_IN_ fields and the findings of the event; then: disensor validate", path)
     print("Note: the template does not validate until filled in. That is intentional.")
     return 0
@@ -195,6 +202,73 @@ def event_rounds(resultados: list[dict], profile: str, cwd: Path) -> dict:
     return out
 
 
+def _moved_by_more_than_declarations(revisado: str, head: str, merge_base: str | None,
+                                     evidencia: str | None, cwd: Path) -> str | None:
+    if not merge_base or not evidencia:
+        return ""
+    try:
+        repo = gitctx.repo_root(cwd)
+        if not gitctx.is_ancestor(revisado, head, repo):
+            return ", and it does not descend from what was reviewed"
+        cambios = gitctx.changed_status(revisado, head, repo)
+    except gitctx.GitError:
+        return ""
+    prefijo = evidencia + "/"
+    for ruta in sorted(cambios):
+        relativa = ruta[len(prefijo):] if ruta.startswith(prefijo) else ""
+        de_la_evidencia = relativa and "/" not in relativa and relativa.endswith(".json")
+        if not (de_la_evidencia
+                and not gitctx.path_exists(merge_base, ruta, repo)
+                and all(not gitctx.path_exists(rev, ruta, repo) or _was_declaration(rev, ruta, repo)
+                        for rev in (revisado, head))):
+            return f" ({ruta} is not a declaration of this pull request)"
+    return None
+
+
+def _preloaded_followups(resultado: dict, head: str, directory: str,
+                         cwd: Path) -> tuple[list[dict], list[tuple[str, list[dict]]]]:
+    observado = resultado.get("observed", {})
+    try:
+        repo = gitctx.repo_root(cwd)
+        evidencia = observado.get("evidence_directory") or canonical_repo_path(directory, repo, "--directory")
+    except GateFailure:
+        return [], []
+    merge_base = resultado["anchors"]["merge_base_oid"]
+    try:
+        estado = gitctx.changed_status(merge_base, head, repo)
+        nuevas, _, _ = classify_changes(estado, evidencia, merge_base, head, repo)
+        compromisos, diagnosticos = plan_commitments(nuevas, head, repo)
+    except gitctx.GitError as exc:
+        raise RoundMismatch(f"the plans of this pull request could not be read at HEAD: {exc}") from exc
+    for d in diagnosticos:
+        print(f"new: {d.path}: {d.detail}; no commitment of it is preloaded")
+    entregados = {(c.get("plan_event"), c.get("finding")): c.get("commitment_hash")
+                  for c in observado.get("commitments", [])}
+    filas: list[dict] = []
+    por_causa: dict[str, list[dict]] = {causa: [] for causa in FILL_COMMITMENTS}
+    for c in compromisos:
+        entregado = entregados.get(c.pair)
+        if entregado == c.commitment_hash:
+            causa = "not_answered"
+        elif entregado is None:
+            causa = "not_delivered"
+        else:
+            causa = "changed_after_round"
+        filas.append({"plan_event": c.plan_event, "finding": c.finding,
+                      "commitment_hash": c.commitment_hash, "outcome": "unanswered", "cause": causa})
+        por_causa[causa].append({"plan_event": c.plan_event, "finding": c.finding})
+    return filas, [(causa, pares) for causa, pares in por_causa.items() if pares]
+
+
+def _after(d: dict, clave: str, nueva: str, valor) -> dict:
+    out = {}
+    for k, v in d.items():
+        out[k] = v
+        if k == clave:
+            out[nueva] = valor
+    return out
+
+
 def _round_entry(resultado: dict, profile: str) -> dict:
     anclas = resultado.get("anchors", {})
     observado = resultado.get("observed", {})
@@ -217,7 +291,8 @@ def _round_entry(resultado: dict, profile: str) -> dict:
     return entrada
 
 
-def from_round(resultado: dict, gate: str, level: str, profile: str, cwd: Path) -> dict:
+def from_round(resultado: dict, gate: str, level: str, profile: str, cwd: Path,
+               directory: str = ".residue") -> dict:
     """Build the template from what the runner observed, anchored to that round.
 
     The template resolves HEAD and the merge base when it is created, and that
@@ -225,7 +300,8 @@ def from_round(resultado: dict, gate: str, level: str, profile: str, cwd: Path) 
     finding got fixed, HEAD moved to B, and a declaration built afterwards would
     say B was reviewed. The gate would catch it later by staleness, but by then
     the record already claimed something that did not happen. The anchors come
-    from the result, literally, and a moved HEAD is refused here.
+    from the result, literally, and a HEAD moved by anything but declarations of
+    the pull request is refused here.
     """
     _require_shape(resultado)
     version = resultado.get("result_version")
@@ -299,11 +375,15 @@ def from_round(resultado: dict, gate: str, level: str, profile: str, cwd: Path) 
 
     head_actual = _git(["rev-parse", "HEAD"], cwd)
     if anclas.get("head_oid") and head_actual and anclas["head_oid"] != head_actual:
-        raise RoundMismatch(
-            f"the round reviewed {anclas['head_oid'][:9]} and HEAD is now {head_actual[:9]}. "
-            "Whatever moved it was not reviewed: run the round again over what is going to be "
-            "merged. The rule is the freshness of the material, not the verdict of the report"
-        )
+        ajeno = _moved_by_more_than_declarations(
+            anclas["head_oid"], head_actual, anclas.get("merge_base_oid"),
+            observado.get("evidence_directory"), cwd)
+        if ajeno is not None:
+            raise RoundMismatch(
+                f"the round reviewed {anclas['head_oid'][:9]} and HEAD is now {head_actual[:9]}. "
+                f"Whatever moved it was not reviewed{ajeno}: run the round again over what is going "
+                "to be merged. The rule is the freshness of the material, not the verdict of the report"
+            )
 
     informe = observado.get("report_path")
     if informe and observado.get("report_hash"):
@@ -398,8 +478,25 @@ def from_round(resultado: dict, gate: str, level: str, profile: str, cwd: Path) 
             "requires_human_attention": True,
             "description": plantilla.format(n=len(binarios), files=mostrados),
         })
+    filas = []
+    if gate == "diff" and head_actual and anclas.get("merge_base_oid"):
+        filas, pendientes = _preloaded_followups(resultado, head_actual, directory, cwd)
+        for causa, pares in pendientes:
+            item = {
+                "id": f"r{len(items) + 1}",
+                "class": "execution_gap",
+                "gap_reason": "commitment_unanswered",
+                "requires_human_attention": True,
+                "plan_origin": pares,
+            }
+            texto = FILL_COMMITMENTS[causa] if profile != "minimized" else FILL_COMMITMENTS_MINIMIZED.get(causa)
+            if texto:
+                item["description"] = texto
+            items.append(item)
     if items:
         a["residue"] = {"items": items}
+    if filas:
+        a = _after(a, "residue", "plan_followups", filas)
 
     # Solo lo que un tercero puede contrastar: los hashes. `tree_unchanged` era
     # un literal (si el arbol cambia no hay resultado) y ya viaja como
@@ -525,6 +622,31 @@ FILL_HARDENING_EVIDENCE = (
     "(global AGENTS.md, user skills) may have reached the reviewer before the brief did. "
     "Say what you did about it."
 )
+FILL_COMMITMENTS = {
+    "not_answered": (
+        "FILL_IN: the diff round received these commitments of a plan of this pull request. "
+        "For each one, set its row in plan_followups to confirmed if the change carries it out, "
+        "or to finding if the report says it falls short, and take its pair out of this item; "
+        "delete the item when it is empty. A commitment that stays here needs the reason "
+        "nobody can tell whether the change carries it out."
+    ),
+    "not_delivered": (
+        "The diff round did not receive these commitments: the plan that carries them reached the "
+        "pull request after the round, or the round could not read it. Nobody checked them "
+        "against the change."
+    ),
+    "changed_after_round": (
+        "These commitments changed after the diff round received them: what the round checked is "
+        "not what the plan commits to now, and nobody checked the current text against the change."
+    ),
+}
+FILL_COMMITMENTS_MINIMIZED = {
+    "not_answered": (
+        "FILL_IN: the diff round received these commitments. Set each row in plan_followups to "
+        "confirmed or finding and take its pair out of this item, deleting the item when it is "
+        "empty; then delete this description, which the minimized profile does not admit."
+    ),
+}
 ROUND_RESULT_VERSION = "disensor/round-result/v7"
 ROUND_RESULT_ORDINAL = 7
 # Un v4, un v5 y un v6 se siguen leyendo: la declaracion lleva su ordinal, y con
