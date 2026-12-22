@@ -395,19 +395,19 @@ class _Session:
         return _FALLBACK
 
     def files(self, rev: str, prefix: str):
-        """(oid, path) of what `ls-tree -r` lists under `prefix`, in its order, or `_FALLBACK`."""
+        """(mode, oid, path) of what `ls-tree -r` lists under `prefix`, in its order, or `_FALLBACK`."""
         try:
             top = self.entry(rev, prefix)
             if top is _FALLBACK:
                 return _FALLBACK
             if top is None:
                 return []
-            out: list[tuple[str, str]] = []
+            out: list[tuple[str, str, str]] = []
             pending = [(top[0], top[2], prefix)]
             while pending:
                 mode, oid, path = pending.pop()
                 if mode != _TREE_MODE:
-                    out.append((oid, path))
+                    out.append((mode, oid, path))
                     continue
                 tree = self._tree(oid)
                 if tree is _FALLBACK:
@@ -688,8 +688,8 @@ def list_tree(rev: str, prefix: str, cwd: Path) -> list[str]:
     )
 
 
-def tree_files(rev: str, prefix: str, cwd: Path) -> list[tuple[str, str]]:
-    """(oid, path) of every file under a prefix at a revision, in the order of the tree."""
+def tree_files(rev: str, prefix: str, cwd: Path) -> list[tuple[str, str, str]]:
+    """(mode, oid, path) of every file under a prefix at a revision, in the order of the tree."""
     session = _active(cwd)
     if session is not None:
         found = session.files(rev, prefix)
@@ -698,12 +698,12 @@ def tree_files(rev: str, prefix: str, cwd: Path) -> list[tuple[str, str]]:
     r = run_git(["--literal-pathspecs", "ls-tree", "-r", "-z", "--full-tree", rev, "--", prefix], cwd)
     if r.returncode != 0:
         raise GitError(f"git ls-tree {rev[:7]} -- {prefix}: {r.stderr.strip() or 'failed'}")
-    out: list[tuple[str, str]] = []
+    out: list[tuple[str, str, str]] = []
     for entry in r.stdout.split("\0"):
         meta, _, name = entry.partition("\t")
         parts = meta.split()
         if len(parts) >= 3 and name:
-            out.append((parts[2], name))
+            out.append((parts[0], parts[2], name))
     return out
 
 

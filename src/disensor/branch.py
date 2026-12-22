@@ -250,9 +250,7 @@ def _historical_ids(rev: str, evidence_root: str, repo: Path, blobs: dict[str, s
     """
     ids: set[str] = set()
     unreadable: list[str] = []
-    for blob, name in gitctx.tree_files(rev, evidence_root, repo):
-        if not gate.is_immediate_json(name, evidence_root):
-            continue
+    for blob, name in gate.historical_evidence(rev, evidence_root, repo):
         ids.add(gate.event_key(PurePosixPath(name).stem))
         if blob not in blobs:
             try:

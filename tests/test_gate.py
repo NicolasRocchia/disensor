@@ -40,9 +40,10 @@ class Repo:
         self.git("config", "user.name", "gate")
         self.git("config", "commit.gpgsign", "false")
 
-    def git(self, *args: str) -> str:
+    def git(self, *args: str, stdin: str | None = None) -> str:
         r = subprocess.run(
-            ["git", *args], cwd=self.path, capture_output=True, text=True, check=False
+            ["git", *args], cwd=self.path, capture_output=True, text=True, check=False, input=stdin,
+            encoding="utf-8",
         )
         if r.returncode != 0 and args[0] not in ("merge-base",):
             raise AssertionError(f"git {' '.join(args)}: {r.stderr}")
@@ -698,11 +699,14 @@ def test_a_file_in_a_subdirectory_of_the_evidence_is_not_historical_evidence(rep
 
 
 def commit_through_objects(repo: Repo, parent: str, message: str, *, top: dict[str, str] | None = None,
-                           evidence: dict[str, str] | None = None) -> str:
+                           evidence: dict[str, str] | None = None,
+                           evidence_entries: dict[str, str] | None = None) -> str:
     """A commit on `parent` adding files at the root and under `.residue/`, without a checkout.
 
     Trees are written with `mktree`: a name with a backslash cannot exist on a
     Windows disk nor enter a Windows index, and the gate reads objects only.
+    `evidence_entries` maps a name under `.residue/` to its `<mode> <type> <oid>`,
+    for what is not a regular file.
     """
     def git(*args: str, data: bytes = b"") -> bytes:
         r = subprocess.run(["git", *args], cwd=repo.path, input=data, capture_output=True, check=False)
@@ -710,22 +714,23 @@ def commit_through_objects(repo: Repo, parent: str, message: str, *, top: dict[s
             raise AssertionError(f"git {' '.join(args)}: {r.stderr.decode('utf-8', 'replace')}")
         return r.stdout
 
-    def tree_with(rev: str, added: dict[str, str]) -> str:
+    def tree_with(rev: str, added: dict[str, str], raw: dict[str, str]) -> str:
         entries = [e for e in git("ls-tree", "-z", rev).split(b"\0") if e] if rev else []
-        kept = [e for e in entries if e.partition(b"\t")[2].decode("utf-8") not in added]
+        kept = [e for e in entries if e.partition(b"\t")[2].decode("utf-8") not in {*added, *raw}]
+        kept.extend(f"{meta}\t{name}".encode("utf-8") for name, meta in raw.items())
         for name, content in added.items():
             blob = git("hash-object", "-w", "--stdin", data=content.encode("utf-8")).strip()
             kept.append(b"100644 blob " + blob + b"\t" + name.encode("utf-8"))
         return git("mktree", "-z", data=b"".join(e + b"\0" for e in kept)).strip().decode("ascii")
 
     has_evidence = bool(git("ls-tree", "-z", parent, "--", ".residue"))
-    residue = tree_with(f"{parent}:.residue" if has_evidence else "", evidence or {})
+    residue = tree_with(f"{parent}:.residue" if has_evidence else "", evidence or {}, evidence_entries or {})
     entries = [e for e in git("ls-tree", "-z", parent).split(b"\0") if e and not e.endswith(b"\t.residue")]
     for name, content in (top or {}).items():
         blob = git("hash-object", "-w", "--stdin", data=content.encode("utf-8")).strip()
         entries = [e for e in entries if not e.endswith(b"\t" + name.encode("utf-8"))]
         entries.append(b"100644 blob " + blob + b"\t" + name.encode("utf-8"))
-    if evidence or has_evidence:
+    if evidence or evidence_entries or has_evidence:
         entries.append(b"040000 tree " + residue.encode("ascii") + b"\t.residue")
     tree = git("mktree", "-z", data=b"".join(e + b"\0" for e in entries)).strip().decode("ascii")
     return git("commit-tree", tree, "-p", parent, "-m", message).strip().decode("ascii")
@@ -736,6 +741,42 @@ def declaration_of(head: str, base: str, event_id: str) -> str:
     data["event"].update(event_id=event_id, gate="diff", head_commit=head, base_commit=base,
                          criticality_level="B")
     return json.dumps(data, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("kind", ["symlink", "gitlink"])
+def test_an_entry_that_is_not_a_regular_file_is_not_historical_evidence(repo, capsys, kind):
+    """Un `.json` inmediato que es symlink o gitlink entra como cambio ordinario:
+    guarda una ruta o un commit, nunca JSON. Leido como historia hacia fallar a
+    todos los PR siguientes, y ninguno podia sacarlo, porque borrar lo que esta
+    bajo la evidencia es una mutacion (#231)."""
+    start = repo.git("rev-parse", "HEAD")
+    target = repo.git("hash-object", "-w", "--stdin", stdin="../README.md")
+    entry = f"120000 blob {target}" if kind == "symlink" else f"160000 commit {start}"
+    base = commit_through_objects(repo, start, "chore: an entry named like a declaration",
+                                  evidence_entries={"link.json": entry})
+    assert repo.git("ls-tree", base, "--", ".residue/link.json").split()[0] == entry.split()[0]
+    code = commit_through_objects(repo, base, "feat", top={"app.py": "one"})
+    event_id = "12121212-1a2b-4c3d-8e5f-6a7b8c9d0e1f"
+    head = commit_through_objects(repo, code, "docs(residue)", evidence={
+        f"{event_id}.json": declaration_of(code, base, event_id),
+    })
+    assert repo.run(base, head) == 0, out(capsys)
+
+
+def test_an_executable_historical_declaration_still_takes_its_id(repo, capsys):
+    """La otra mitad de la misma lectura: un archivo regular con el bit de
+    ejecucion es un archivo regular, y el id que declara sigue tomado."""
+    taken = "34343434-1a2b-4c3d-8e5f-6a7b8c9d0e1f"
+    start = repo.git("rev-parse", "HEAD")
+    blob = repo.git("hash-object", "-w", "--stdin", stdin=declaration_of(start, start, taken))
+    base = commit_through_objects(repo, start, "chore: evidence from another era",
+                                  evidence_entries={"legacy.json": f"100755 blob {blob}"})
+    code = commit_through_objects(repo, base, "feat", top={"app.py": "one"})
+    head = commit_through_objects(repo, code, "docs(residue)", evidence={
+        f"{taken}.json": declaration_of(code, base, taken),
+    })
+    assert repo.run(base, head) == 1
+    assert "[G8]" in out(capsys)
 
 
 BACKSLASH = chr(92)

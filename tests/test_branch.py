@@ -304,6 +304,23 @@ def test_a_file_in_a_subdirectory_of_the_evidence_is_not_a_record_the_walk_has_t
     assert (c.merges, c.covered, c.uncovered) == (2, 2, [])
 
 
+def test_a_symlink_named_like_a_declaration_is_not_a_record_the_walk_has_to_read(repo):
+    """La misma lectura que el gate, lugar y tipo: un symlink bajo la evidencia
+    entro como cambio ordinario y no es historia. No deja sin cobertura a los
+    merges que vienen despues (#231)."""
+    repo.branch_merge("covered", "merge with a declaration", files={"src/b.py": "b"}, declare="full")
+    target = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=repo.path, input=b"../src/app.py",
+                            capture_output=True, check=True).stdout.decode("ascii").strip()
+    repo.git("update-index", "--add", "--cacheinfo", f"120000,{target},.residue/link.json")
+    repo.git("commit", "-q", "-m", "a symlink named like a declaration", date=AFTER)
+    repo.git("checkout", "-q", "--", ".residue/link.json")
+    repo.branch_merge("after", "merge with a declaration, after the symlink", files={"src/c.py": "c"}, declare="full")
+    assert repo.git("ls-tree", "main", "--", ".residue/link.json").split()[0] == "120000"
+    c = coverage_of(repo)
+    assert c.error is None
+    assert (c.merges, c.covered, c.uncovered) == (2, 2, [])
+
+
 def test_an_event_id_recorded_on_the_target_after_the_branch_was_created_is_taken(repo):
     """G8 reads the ids from the target as it was when the PR merged, its
     first parent, not from the merge base: a long-lived branch that reuses an
