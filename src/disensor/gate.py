@@ -582,7 +582,10 @@ def judge_artifact(artifact: Artifact, path: str, config: dict, historical: set[
             f"[G8] event_id '{artifact.event_id}' is not a canonical UUID. Identity has to have "
             "one spelling: otherwise the same event written differently looks like two."
         )
-    if Path(path).name != f"{artifact.event_id}.json":
+    # PurePosixPath: the path comes from git, where only `/` separates. With
+    # Path, a backslash in the name is a separator on Windows and the verdict
+    # depends on where the gate runs.
+    if PurePosixPath(path).name != f"{artifact.event_id}.json":
         own.append(f"[G8] the file has to be named `{artifact.event_id}.json`")
     # Checked against history AND against the artifacts this same PR already
     # added: two files in one PR can spell the same id differently and each
@@ -1137,7 +1140,7 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
     for p in gitctx.list_tree(base_oid, evidence_root, repo_dir):
         if not p.endswith(".json"):
             continue
-        historical.add(event_key(Path(p).stem))
+        historical.add(event_key(PurePosixPath(p).stem))
         try:
             past = json.loads(gitctx.show_text(base_oid, p, repo_dir))
         except (json.JSONDecodeError, gitctx.GitError, UnicodeDecodeError) as exc:
