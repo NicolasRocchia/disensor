@@ -43,6 +43,7 @@ from pathlib import Path, PurePosixPath
 from typing import Iterable
 
 from . import __version__, gitctx
+from .render import is_link
 from .rules import applies_from
 
 DEFAULT_DIRECTORY = ".residue"
@@ -187,7 +188,6 @@ UNKNOWN_VERSION_NOTE = "versión que este informe no conoce: se muestra lo que t
 # prose with commas: the map by file is approximate by construction.
 _PATH_PART = re.compile(r"^[\w./\\-]+$")
 _MARKER = re.compile(r"@@([A-Z_]+)@@")
-_SCHEME = re.compile(r"^https?://")
 
 
 # ---------------------------------------------------------------------------
@@ -774,7 +774,7 @@ def _short(text, limit: int) -> str:
 def _link(url, text=None) -> str:
     """An anchor only for http(s); anything else is text. Opened on click, never loaded."""
     text = url if text is None else text
-    if isinstance(url, str) and _SCHEME.match(url):
+    if isinstance(url, str) and is_link(url):
         return f'<a href="{E(url)}" rel="noopener">{E(text)}</a>'
     return E(text)
 
@@ -1193,7 +1193,7 @@ def _declaration_block(d: dict, model: Model) -> str:
         ("Commit", E(d["head"][:10]) + (f' <span class="mudo">sobre</span> {E(d["base"][:10])}' if d["base"] else "")),
     ]
     if d["pr"]:
-        ficha.append(("PR", _link(d["pr"], re.sub(r"^https?://(www\.)?github\.com/", "", d["pr"]))))
+        ficha.append(("PR", _link(d["pr"], re.sub(r"^https?://(www\.)?github\.com/", "", d["pr"], flags=re.IGNORECASE))))
     ficha.append(("Repositorio", _short(d["repository"], 40)))
     profile = E(d["profile"])
     if d["profile"] == "minimized":
@@ -1652,7 +1652,7 @@ def render_board(model: Model, coverage=None) -> str:
     decisions_note = (f"La más vieja, declarada el {E(_fmt_date(oldest))}{_age_span(oldest)}."
                       if oldest else "Ninguna escalación sin decisión.")
     k = len(debts)
-    with_link = sum(1 for f in debts if f["debt_id"] and _SCHEME.match(str(f["debt_id"])))
+    with_link = sum(1 for f in debts if f["debt_id"] and is_link(str(f["debt_id"])))
     debts_note = ("Sin evidencia de pago. " + (f"{with_link} con enlace, {k - with_link} con etiqueta a mano."
                                               if k else "Ninguna registrada."))
     g = model.gaps_total

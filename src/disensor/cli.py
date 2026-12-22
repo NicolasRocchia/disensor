@@ -101,7 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
                      help="Write the skill but not the CLAUDE.md section, for a repository whose "
                           "agent is not Claude Code.")
     init.add_argument("--claude-global", action="store_true",
-                      help="Write the Claude Code section and skill to ~/.claude instead of the repo.")
+                      help="Write the Claude Code section and skill to ~/.claude instead of the repo. "
+                           "With --upgrade, those are the ones brought up to date.")
     init.add_argument("--no-workflow", action="store_true", help="Do not write the CI workflow.")
     init.add_argument("--upgrade", action="store_true",
                       help="Bring the managed blocks of an older installation up to this version. "

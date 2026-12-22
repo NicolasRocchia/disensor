@@ -684,6 +684,128 @@ def test_unreadable_historical_evidence_fails_closed(repo, capsys):
     assert "cannot be read" in out(capsys)
 
 
+def test_a_file_in_a_subdirectory_of_the_evidence_is_not_historical_evidence(repo, capsys):
+    """Un `.json` en un subdirectorio entra como cambio ordinario, y lo que nunca
+    fue una declaracion no pasa a ser un registro que el gate tiene que leer:
+    si no parsea, trababa todos los PR siguientes (#204)."""
+    repo.write(".residue/sub/notes.json", "{ this is not valid json")
+    first = repo.commit("chore: a file that entered as an ordinary change")
+    repo.write("src/a.py", "one")
+    code = repo.commit("feat")
+    repo.artifact("diff", head=code, base=first)
+    head = repo.commit("docs(residue)")
+    assert repo.run(first, head) == 0, out(capsys)
+
+
+def commit_through_objects(repo: Repo, parent: str, message: str, *, top: dict[str, str] | None = None,
+                           evidence: dict[str, str] | None = None) -> str:
+    """A commit on `parent` adding files at the root and under `.residue/`, without a checkout.
+
+    Trees are written with `mktree`: a name with a backslash cannot exist on a
+    Windows disk nor enter a Windows index, and the gate reads objects only.
+    """
+    def git(*args: str, data: bytes = b"") -> bytes:
+        r = subprocess.run(["git", *args], cwd=repo.path, input=data, capture_output=True, check=False)
+        if r.returncode != 0:
+            raise AssertionError(f"git {' '.join(args)}: {r.stderr.decode('utf-8', 'replace')}")
+        return r.stdout
+
+    def tree_with(rev: str, added: dict[str, str]) -> str:
+        entries = [e for e in git("ls-tree", "-z", rev).split(b"\0") if e] if rev else []
+        kept = [e for e in entries if e.partition(b"\t")[2].decode("utf-8") not in added]
+        for name, content in added.items():
+            blob = git("hash-object", "-w", "--stdin", data=content.encode("utf-8")).strip()
+            kept.append(b"100644 blob " + blob + b"\t" + name.encode("utf-8"))
+        return git("mktree", "-z", data=b"".join(e + b"\0" for e in kept)).strip().decode("ascii")
+
+    has_evidence = bool(git("ls-tree", "-z", parent, "--", ".residue"))
+    residue = tree_with(f"{parent}:.residue" if has_evidence else "", evidence or {})
+    entries = [e for e in git("ls-tree", "-z", parent).split(b"\0") if e and not e.endswith(b"\t.residue")]
+    for name, content in (top or {}).items():
+        blob = git("hash-object", "-w", "--stdin", data=content.encode("utf-8")).strip()
+        entries = [e for e in entries if not e.endswith(b"\t" + name.encode("utf-8"))]
+        entries.append(b"100644 blob " + blob + b"\t" + name.encode("utf-8"))
+    if evidence or has_evidence:
+        entries.append(b"040000 tree " + residue.encode("ascii") + b"\t.residue")
+    tree = git("mktree", "-z", data=b"".join(e + b"\0" for e in entries)).strip().decode("ascii")
+    return git("commit-tree", tree, "-p", parent, "-m", message).strip().decode("ascii")
+
+
+def declaration_of(head: str, base: str, event_id: str) -> str:
+    data = json.loads(json.dumps(DIFF))
+    data["event"].update(event_id=event_id, gate="diff", head_commit=head, base_commit=base,
+                         criticality_level="B")
+    return json.dumps(data, ensure_ascii=False)
+
+
+BACKSLASH = chr(92)
+
+
+def test_a_backslash_in_the_file_name_is_part_of_the_name_on_every_system(repo, capsys):
+    """Las rutas salen de git, donde solo `/` separa. Con `Path`, en Windows la
+    barra invertida era un separador: `x` + barra + `<id>.json` pasaba por bien
+    nombrado ahi y fallaba G8 en Linux (#203)."""
+    event_id = "abababab-1a2b-4c3d-8e5f-6a7b8c9d0e1f"
+    base = repo.git("rev-parse", "HEAD")
+    code = commit_through_objects(repo, base, "feat", top={"app.py": "one"})
+    head = commit_through_objects(repo, code, "docs(residue)", evidence={
+        f"x{BACKSLASH}{event_id}.json": declaration_of(code, base, event_id),
+    })
+    assert repo.run(base, head) == 1
+    assert f"[G8] the file has to be named `{event_id}.json`" in out(capsys)
+
+
+def test_a_historical_name_with_a_backslash_takes_no_id_it_does_not_spell(repo, capsys):
+    """La otra lectura con `Path`: el nombre de un archivo historico. En Windows
+    `x` + barra + `<id>.json` dejaba tomado `<id>`, y el PR que lo declaraba
+    era rechazado ahi y aprobado en Linux (#203)."""
+    event_id = "cdcdcdcd-1a2b-4c3d-8e5f-6a7b8c9d0e1f"
+    other = "efefefef-1a2b-4c3d-8e5f-6a7b8c9d0e1f"
+    start = repo.git("rev-parse", "HEAD")
+    base = commit_through_objects(repo, start, "chore: evidence from another era", evidence={
+        f"x{BACKSLASH}{event_id}.json": declaration_of(start, start, other),
+    })
+    code = commit_through_objects(repo, base, "feat", top={"app.py": "one"})
+    head = commit_through_objects(repo, code, "docs(residue)", evidence={
+        f"{event_id}.json": declaration_of(code, base, event_id),
+    })
+    assert repo.run(base, head) == 0, out(capsys)
+
+
+def test_a_name_with_a_backslash_is_found_from_any_directory_of_the_repository(repo):
+    """`ls-tree <rev>:<dir>` sin --full-tree filtra por el directorio desde el
+    que corre: desde un subdirectorio no listaba nada y el archivo no existia."""
+    from disensor import gitctx
+    head = commit_through_objects(repo, repo.git("rev-parse", "HEAD"), "c", evidence={f"x{BACKSLASH}y.json": "{}"})
+    (repo.path / "sub").mkdir()
+    for cwd in (repo.path, repo.path / "sub"):
+        entry = gitctx.tree_entry(head, f".residue/x{BACKSLASH}y.json", cwd)
+        assert entry is not None and entry[:2] == ("100644", "blob")
+        assert gitctx.tree_entry(head, f".residue/x{BACKSLASH}z.json", cwd) is None
+        assert gitctx.tree_entry(head, f"missing/x{BACKSLASH}y.json", cwd) is None
+    with pytest.raises(gitctx.GitError):
+        gitctx.tree_entry("0" * 40, f".residue/x{BACKSLASH}y.json", repo.path)
+
+
+def test_rewriting_evidence_whose_name_has_a_backslash_is_a_mutation_on_every_system(repo, capsys):
+    """Git para Windows convierte en separador la barra invertida de un
+    pathspec, aun con --literal-pathspecs: el archivo que ya estaba en la base
+    no aparecia ahi, y reescribirlo pasaba por un cambio ordinario que una
+    declaracion cubre, en vez de la mutacion que G8 rechaza (#203)."""
+    name = f"x{BACKSLASH}cdcdcdcd-1a2b-4c3d-8e5f-6a7b8c9d0e1f.json"
+    event_id = "12121212-1a2b-4c3d-8e5f-6a7b8c9d0e1f"
+    start = repo.git("rev-parse", "HEAD")
+    base = commit_through_objects(repo, start, "chore: evidence from another era", evidence={
+        name: declaration_of(start, start, "efefefef-1a2b-4c3d-8e5f-6a7b8c9d0e1f"),
+    })
+    code = commit_through_objects(repo, base, "feat: rewrite the record", evidence={name: "{}"})
+    head = commit_through_objects(repo, code, "docs(residue)", evidence={
+        f"{event_id}.json": declaration_of(code, base, event_id),
+    })
+    assert repo.run(base, head) == 1
+    assert "evidence already present at the base of the PR was modified" in out(capsys)
+
+
 @pytest.mark.parametrize("variant", ["{eeeeeeee-1a2b-4c3d-8e5f-6a7b8c9d0e1f}"])
 def test_the_same_uuid_written_differently_still_collides(repo, variant, capsys):
     """Identity is the event, not its spelling.

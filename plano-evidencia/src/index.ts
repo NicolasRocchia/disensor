@@ -114,9 +114,19 @@ async function ingestar(env: Env, req: Request): Promise<Response> {
   if (crudo.length === 0) return json({ error: "cuerpo vacio" }, 400);
   if (crudo.length > 1_000_000) return json({ error: "artefacto demasiado grande" }, 413);
 
+  // El hash del recibo cubre los bytes; lo que se parsea y se guarda es este
+  // texto. Sin `fatal` un byte invalido pasa a U+FFFD, y sin `ignoreBOM` se
+  // descarta un BOM: en los dos casos lo guardado deja de reproducir el hash.
+  let texto: string;
+  try {
+    texto = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(crudo);
+  } catch {
+    return json({ error: "el cuerpo no es UTF-8 valido" }, 400);
+  }
+
   let artefacto: any;
   try {
-    artefacto = JSON.parse(new TextDecoder().decode(crudo));
+    artefacto = JSON.parse(texto);
   } catch {
     return json({ error: "JSON invalido" }, 400);
   }
@@ -172,7 +182,7 @@ async function ingestar(env: Env, req: Request): Promise<Response> {
         `INSERT INTO artefactos (org_id, id_evento, hash, esquema, perfil, nivel, compuerta, recibido_en, cuerpo)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(orgId, idEvento, hash, artefacto.schema, artefacto.profile,
-             ev.criticality_level, ev.gate, recibidoEn, new TextDecoder().decode(crudo)),
+             ev.criticality_level, ev.gate, recibidoEn, texto),
       env.DB.prepare(
         `INSERT INTO recibos (org_id, id_evento, hash, recibido_en, firma) VALUES (?, ?, ?, ?, ?)`,
       ).bind(orgId, idEvento, hash, recibidoEn, firma),

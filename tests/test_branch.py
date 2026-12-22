@@ -231,6 +231,79 @@ def test_a_declaration_the_gate_rejects_on_its_own_checks_covers_nothing(repo):
     assert c.uncovered[0]["declares"] and "[G2]" in c.uncovered[0]["reason"]
 
 
+def test_an_exempt_merge_is_still_judged_on_the_declarations_it_adds(repo):
+    """Que todas las rutas esten exentas no exime a la declaracion que el PR
+    agrega: el gate la valida igual y rechaza el PR si no pasa, y el recorrido
+    contaba ese merge como exento sin leerla (#205)."""
+    from disensor.gate import run_gate
+    repo.branch_merge("covered", "merge with a declaration", files={"src/b.py": "b"}, declare="full")
+
+    def docs_only(name: str, declaration) -> tuple[str, int]:
+        base = repo.git("rev-parse", "main")
+        repo.git("switch", "-q", "-c", name)
+        repo.write(f"docs/{name}.md", name)
+        code = repo.commit(f"{name}: docs", AFTER)
+        declaration(code)
+        head = repo.commit(f"{name}: declaration", AFTER)
+        verdict = run_gate(".residue", "disensor.config.json", base, head, repo.path, post=False, report=False)
+        repo.git("switch", "-q", "main")
+        repo.git("merge", "-q", "--no-ff", "-m", f"merge {name}", name, date=AFTER)
+        return repo.git("rev-parse", "HEAD"), verdict
+
+    _valid, verdict = docs_only("exempt-declared", lambda code: repo.artifact(code, name="ok"))
+    assert verdict == 0
+    wrong_level, verdict = docs_only("exempt-level-c", lambda code: repo.artifact(code, name="c", level="C"))
+    assert verdict == 1
+    not_json, verdict = docs_only("exempt-not-json", lambda code: repo.write(
+        ".residue/99999999-1a2b-4c3d-8e5f-6a7b8c9d0e1f.json", "{ this is not valid json"))
+    assert verdict == 1
+
+    c = coverage_of(repo)
+    assert c.error is None
+    assert (c.covered, c.exempt) == (1, 1)
+    assert [row["oid"] for row in c.uncovered] == [not_json, wrong_level]
+    by_oid = {row["oid"]: row for row in c.uncovered}
+    assert by_oid[wrong_level]["code"] == "all_exempt" and "[G2]" in by_oid[wrong_level]["reason"]
+    assert by_oid[wrong_level]["declares"] and by_oid[wrong_level]["demanding"] == 0
+    assert "invalid JSON" in by_oid[not_json]["reason"]
+
+
+def test_a_declaration_the_gate_rejects_fails_the_merge_even_next_to_one_that_covers_it(repo):
+    """El gate rechaza el PR por cualquier declaracion que no admite, no solo
+    cuando falta cobertura: con otra declaracion valida que cubria el cambio,
+    el recorrido contaba el merge como cubierto (#205)."""
+    from disensor.gate import run_gate
+    repo.branch_merge("covered", "merge with a declaration", files={"src/b.py": "b"}, declare="full")
+    base = repo.git("rev-parse", "main")
+    repo.git("switch", "-q", "-c", "two")
+    repo.write("src/two.py", "two")
+    code = repo.commit("two: code", AFTER)
+    repo.artifact(code, name="good")
+    repo.artifact(code, name="level-c", level="C")
+    head = repo.commit("two: a declaration that covers and one at another level", AFTER)
+    assert run_gate(".residue", "disensor.config.json", base, head, repo.path, post=False, report=False) == 1
+    repo.git("switch", "-q", "main")
+    repo.git("merge", "-q", "--no-ff", "-m", "merge two", "two", date=AFTER)
+    merged = repo.git("rev-parse", "HEAD")
+    c = coverage_of(repo)
+    assert (c.merges, c.covered) == (2, 1)
+    assert [row["oid"] for row in c.uncovered] == [merged]
+    assert "[G2]" in c.uncovered[0]["reason"]
+
+
+def test_a_file_in_a_subdirectory_of_the_evidence_is_not_a_record_the_walk_has_to_read(repo):
+    """La misma lectura que el gate: un `.json` en un subdirectorio de la
+    evidencia entro como cambio ordinario y no es historia. Si no parsea, no
+    deja sin cobertura a los merges que vienen despues (#204)."""
+    repo.branch_merge("covered", "merge with a declaration", files={"src/b.py": "b"}, declare="full")
+    repo.write(".residue/sub/notes.json", "{ this is not valid json")
+    repo.commit("a file under a subdirectory of the evidence", AFTER)
+    repo.branch_merge("after", "merge with a declaration, after the file", files={"src/c.py": "c"}, declare="full")
+    c = coverage_of(repo)
+    assert c.error is None
+    assert (c.merges, c.covered, c.uncovered) == (2, 2, [])
+
+
 def test_an_event_id_recorded_on_the_target_after_the_branch_was_created_is_taken(repo):
     """G8 reads the ids from the target as it was when the PR merged, its
     first parent, not from the merge base: a long-lived branch that reuses an

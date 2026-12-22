@@ -429,6 +429,19 @@ def pr_range(base: str | None, head: str | None) -> tuple[str | None, str | None
     return base, head, False
 
 
+def is_immediate_json(path: str, evidence_root: str) -> bool:
+    """Whether a path git lists is a `.json` directly under the evidence directory.
+
+    The one reading of "this could be a declaration" by its place, shared by
+    what a PR adds and by the history its ids are checked against. A
+    subdirectory is not evidence in either: its files enter as ordinary
+    changes, so they cannot later count as records the gate has to parse.
+    """
+    prefix = evidence_root + "/"
+    relative = path[len(prefix):] if path.startswith(prefix) else ""
+    return bool(relative) and "/" not in relative and relative.endswith(".json")
+
+
 def classify_changes(
     status: dict[str, str], evidence_root: str, merge_base: str, head: str, repo_dir: Path,
 ) -> tuple[list[str], list[str], list[str]]:
@@ -449,11 +462,9 @@ def classify_changes(
         if gitctx.path_exists(merge_base, path, repo_dir):
             mutations.append(path)
             continue
-        relative = path[len(prefix):]
         entry = gitctx.tree_entry(head, path, repo_dir)
-        is_immediate_json = "/" not in relative and relative.endswith(".json")
         is_regular_blob = entry is not None and entry[1] == "blob" and entry[0] in ("100644", "100755")
-        if is_immediate_json and is_regular_blob:
+        if is_immediate_json(path, evidence_root) and is_regular_blob:
             new_artifacts.append(path)
         else:
             ordinary.append(path)
@@ -467,11 +478,9 @@ def pr_declarations(artifacts: list[Artifact], new_paths: list[str], evidence_ro
     # como no esta ni en la base ni en el head no toca el arbol que se mergea.
     # Solo si lo que vio cada revision que la tiene detras era una declaracion:
     # un JSON cualquiera bajo la evidencia puede ser algo que el codigo lee.
-    prefix = evidence_root + "/"
     out = set(new_paths)
     for path in set().union(*(a.changed_after for a in artifacts)) - out:
-        relative = path[len(prefix):] if path.startswith(prefix) else ""
-        if (relative and "/" not in relative and relative.endswith(".json")
+        if (is_immediate_json(path, evidence_root)
                 and not gitctx.path_exists(merge_base, path, repo_dir)
                 and not gitctx.path_exists(head, path, repo_dir)
                 and all(_was_declaration(a.reviewed_head, path, repo_dir)
@@ -582,7 +591,10 @@ def judge_artifact(artifact: Artifact, path: str, config: dict, historical: set[
             f"[G8] event_id '{artifact.event_id}' is not a canonical UUID. Identity has to have "
             "one spelling: otherwise the same event written differently looks like two."
         )
-    if Path(path).name != f"{artifact.event_id}.json":
+    # PurePosixPath: the path comes from git, where only `/` separates. With
+    # Path, a backslash in the name is a separator on Windows and the verdict
+    # depends on where the gate runs.
+    if PurePosixPath(path).name != f"{artifact.event_id}.json":
         own.append(f"[G8] the file has to be named `{artifact.event_id}.json`")
     # Checked against history AND against the artifacts this same PR already
     # added: two files in one PR can spell the same id differently and each
@@ -1135,9 +1147,9 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
     # base would let an old branch reuse it.
     historical: set[str] = set()
     for p in gitctx.list_tree(base_oid, evidence_root, repo_dir):
-        if not p.endswith(".json"):
+        if not is_immediate_json(p, evidence_root):
             continue
-        historical.add(event_key(Path(p).stem))
+        historical.add(event_key(PurePosixPath(p).stem))
         try:
             past = json.loads(gitctx.show_text(base_oid, p, repo_dir))
         except (json.JSONDecodeError, gitctx.GitError, UnicodeDecodeError) as exc:

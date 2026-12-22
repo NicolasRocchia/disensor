@@ -29,10 +29,15 @@ _BACKTICKS = re.compile(r"`+")
 # vuelve a leer como markdown, y un `<!--` ahi escondia texto (medido).
 _MAX_FENCE = 80
 _BLOCK_START = re.compile(r"^( {0,3})([-+#]|[0-9]{1,9}(?=[.)]))")
-# Solo http(s) es enlace, como en el informe HTML; el esquema no distingue
-# mayusculas, y GitHub conserva `HTTPS://` como enlace (medido).
+# Solo http(s) es enlace; el esquema no distingue mayusculas, y GitHub conserva
+# `HTTPS://` como enlace (medido).
 _LINKABLE = re.compile(r"^https?://", re.IGNORECASE)
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def is_link(text: str) -> bool:
+    """Whether a declared value is shown as a link. The comment of the PR and the HTML report both ask here."""
+    return bool(_LINKABLE.match(text)) and not _CONTROL.search(text)
 
 
 def _plain(s: str, brackets: bool = False) -> str:
@@ -162,7 +167,7 @@ def md_code(value) -> str:
 def _evidence_link(link: str) -> str:
     """The link with its destination as the visible text, so it cannot say something else."""
     text = "<br>".join(_plain(part, brackets=True) for part in _LINE_BREAK.split(link))
-    if not _LINKABLE.match(link) or _CONTROL.search(link):
+    if not is_link(link):
         return text
     # En el destino se leen escapes y entidades: estos cuatro llegan tal cual.
     destination = (

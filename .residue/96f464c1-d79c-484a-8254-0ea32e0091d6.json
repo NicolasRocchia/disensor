@@ -1,0 +1,97 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "96f464c1-d79c-484a-8254-0ea32e0091d6",
+    "created_at": "2026-12-22T13:19:21-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "24c826a52a8f015892f1e893f366c395712a79ab",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "86ca12cfbd1a70873a29dacc03e6dc2b048ae587"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-fable-5-2"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": true,
+        "description": "El cambio de #203 afirma el mismo veredicto en Linux, macOS y Windows para un nombre con barra invertida, y la ronda y el generador corrieron en la misma máquina con Windows y git 2.53.0.windows.2. Ahí pasan los cuatro tests que arman los commits con mktree, y ahí se midió que ls-tree con el nombre como pathspec no lo encuentra y que git show con rev:ruta sí. En Linux y macOS corren por primera vez en los jobs de tests de este PR: antes de mergear hay que mirar que esos jobs estén en verde, porque ningún otro control observa esa mitad de la afirmación."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "El revisor no pudo correr npm run typecheck en plano-evidencia por el lanzador de npm: su entorno resolvió Node 16.20.2 con npm 8.19.4 y el tsc del paquete falló con ERR_UNKNOWN_FILE_EXTENSION. Corrió el mismo compilador directo (node node_modules/typescript/lib/tsc.js --noEmit) y pasó. El generador había corrido npm run typecheck y npm test con Node 22.23.2 sobre los mismos dos archivos, en verde, y el job conformidad-ts del CI los corre con Node 22."
+      },
+      {
+        "id": "r3",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "Las 12 pruebas salteadas en Windows no corrieron: el revisor corrió la suite entera sobre 24c826a (1269 passed, 12 skipped) y el generador, la misma suite antes de los últimos tres retoques (1268 passed) y después los archivos que esos retoques tocan (236 passed); las cubren los jobs de Linux y macOS. El confinamiento se verificó con git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol: el revisor declara haber redirigido la caché de npm a un directorio temporal fuera del repositorio, y usó el node_modules de plano-evidencia que el generador había instalado antes de la ronda."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 534
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:b946be9933ae94f3c2439c5eae45ee5d7a718c4c8abd22c7c16429674b0c67ca",
+      "report_hash": "sha256:d3c3f82958a9046704bbf37e5da75a5ca68e2d124c490eb94ef87c3d3bd9cdc1",
+      "reviewer_seconds": 400,
+      "consent": {
+        "recorded": true,
+        "given_at": "2026-12-09T20:22:54Z",
+        "disensor_version": "0.18.0",
+        "stdin_terminal": true,
+        "stdout_terminal": true
+      }
+    }
+  }
+}

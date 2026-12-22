@@ -29,14 +29,17 @@ if (!g.Headers) {
 }
 if (!g.Request) {
   g.Request = class {
-    url: string; method: string; headers: any; private cuerpo: string;
+    url: string; method: string; headers: any; private cuerpo: Uint8Array;
     constructor(url: string, init: any = {}) {
       this.url = url;
       this.method = init.method ?? "GET";
       this.headers = new g.Headers(init.headers ?? {});
-      this.cuerpo = init.body ?? "";
+      const body = init.body ?? "";
+      this.cuerpo = typeof body === "string" ? new TextEncoder().encode(body) : body;
     }
-    async arrayBuffer() { return new TextEncoder().encode(this.cuerpo).buffer; }
+    async arrayBuffer() {
+      return this.cuerpo.buffer.slice(this.cuerpo.byteOffset, this.cuerpo.byteOffset + this.cuerpo.byteLength);
+    }
   };
 }
 if (!g.Response) {
@@ -108,7 +111,7 @@ function entorno(opciones: {
   };
 }
 
-async function post(env: any, cuerpo: string): Promise<{ status: number; body: any }> {
+async function post(env: any, cuerpo: string | Uint8Array): Promise<{ status: number; body: any }> {
   const req = new g.Request("https://x/v1/artefactos", {
     method: "POST",
     headers: { authorization: "Bearer token-de-prueba", "content-type": "application/json" },
@@ -251,6 +254,42 @@ const idSuperada = JSON.parse(superada).event.event_id;
   }
   ok(canonico === canonico.toLowerCase() && canonico.length === 36,
      "el vector vigente lleva el id en su forma canonica, la que el caso 4 acepta", canonico);
+}
+
+// 8. El recibo cubre bytes y la columna guarda texto: lo que no decodifica sin
+//    perdida no entra. Un byte invalido adentro de un string pasaba a U+FFFD y
+//    un BOM se descartaba, y en los dos casos el artefacto validaba y quedaba
+//    guardado un cuerpo cuyo sha256 no era el del recibo.
+{
+  const bytes = new TextEncoder().encode(vigente);
+  const arbitro = JSON.parse(vigente).actors.human_arbiter.id as string;
+  const marca = Buffer.from(bytes).indexOf(arbitro);
+  const conByteInvalido = new Uint8Array([...bytes.slice(0, marca), 0xff, ...bytes.slice(marca)]);
+  const conBom = new Uint8Array([0xef, 0xbb, 0xbf, ...bytes]);
+  const conReemplazo = JSON.parse(new TextDecoder().decode(conByteInvalido));
+  ok(marca > 0 && conReemplazo.actors.human_arbiter.id === `\ufffd${arbitro}`,
+     "el byte invalido cae adentro de un string libre: decodificado con reemplazo, el artefacto parsea",
+     conReemplazo.actors?.human_arbiter);
+  for (const [nombre, cuerpo] of [["con un byte que no es UTF-8", conByteInvalido], ["con BOM", conBom]] as const) {
+    const env = entorno();
+    const { status, body } = await post(env, cuerpo);
+    ok(status === 400, `un cuerpo ${nombre} se rechaza con 400`, { status, body });
+    ok(env.escrito.length === 0 && body.recibo === undefined,
+       `y un cuerpo ${nombre} no recibe recibo ni se guarda`, { escrito: env.escrito.length, body });
+  }
+
+  const conAcentos = (() => {
+    const art = JSON.parse(vigente);
+    art.actors.human_arbiter.id = "dueña-ñandú-日本";
+    return JSON.stringify(art);
+  })();
+  const env = entorno();
+  const { status, body } = await post(env, new TextEncoder().encode(conAcentos));
+  const guardado = env.escrito.find((s) => s.sql.includes("INSERT INTO artefactos"))?.args[8];
+  ok(status === 201 && typeof guardado === "string"
+       && await sha256Hex(new TextEncoder().encode(guardado as string)) === body.recibo?.hash,
+     "y el sha256 de lo guardado en cuerpo es el hash del recibo, con texto fuera de ASCII",
+     { status, body });
 }
 
 console.log("---");

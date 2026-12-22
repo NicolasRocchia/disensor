@@ -875,3 +875,24 @@ def test_an_absence_with_items_lists_them_in_its_card(tmp_path):
     tarjeta = page.split('<p class="ausencia">', 1)[1].split("</details>", 1)[0]
     for item in a["residue"]["items"]:
         assert E(item["description"]) in tarjeta
+
+
+def test_the_report_and_the_pr_comment_agree_on_what_a_link_is(tmp_path):
+    """El comentario del PR aceptaba el esquema sin distinguir mayusculas y el
+    informe no: `HTTPS://...` salia como enlace en uno y como texto en el otro,
+    y no contaba entre las deudas con enlace (#206). Los dos preguntan ahora a
+    la misma funcion, y esto fija que sigan coincidiendo."""
+    from disensor.render import _evidence_link
+    from disensor.report import _link
+
+    deuda = "HTTPS://Ejemplo.invalid/deuda/1"
+    a = example("example_2_diff_gate.json")
+    a["findings"][0].update(final_state="debt_recorded", debt_id=deuda)
+    write(tmp_path / ".residue", f"{a['event']['event_id']}.json", a)
+    page = html_of(tmp_path / ".residue")
+    assert f'<a href="{deuda}" rel="noopener">' in page
+    assert "1 con enlace, 0 con etiqueta a mano" in page
+
+    for valor in (deuda, "http://ejemplo.invalid", "https://ejemplo.invalid/a\nb", "javascript:alert(1)",
+                  "ftp://ejemplo.invalid", "deuda-12", " https://ejemplo.invalid"):
+        assert _link(valor).startswith("<a ") == _evidence_link(valor).startswith("["), valor

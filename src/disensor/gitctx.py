@@ -646,6 +646,8 @@ def tree_entry(rev: str, path: str, cwd: Path) -> tuple[str, str, str] | None:
         found = session.entry(rev, path)
         if found is not _FALLBACK:
             return found
+    if "\\" in path:
+        return _entry_in_parent_tree(rev, path, cwd)
     out = _git_z(["--literal-pathspecs", "ls-tree", "-z", "--full-tree", rev, "--", path], cwd)
     if not out:
         return None
@@ -654,6 +656,28 @@ def tree_entry(rev: str, path: str, cwd: Path) -> tuple[str, str, str] | None:
     if len(parts) < 3:
         return None
     return parts[0], parts[1], parts[2]
+
+
+def _entry_in_parent_tree(rev: str, path: str, cwd: Path) -> tuple[str, str, str] | None:
+    """`tree_entry` for a path that holds a backslash, read from its parent tree.
+
+    Git for Windows turns the backslash of a pathspec into a separator, even
+    under `--literal-pathspecs`: `ls-tree -- <path>` finds nothing there, and a
+    file that exists for the gate on Linux is absent for it on Windows.
+    `<rev>:<dir>` is not a pathspec and is read as written on every system.
+    `--full-tree` because without it ls-tree filters by the directory it runs in.
+    """
+    _git(["cat-file", "-e", f"{rev}^{{tree}}"], cwd)
+    parent, _, name = path.rpartition("/")
+    r = run_git(["ls-tree", "-z", "--full-tree", f"{rev}:{parent}"], cwd)
+    if r.returncode != 0:
+        return None
+    for entry in r.stdout.split("\0"):
+        meta, _, entry_name = entry.partition("\t")
+        parts = meta.split()
+        if entry_name == name and len(parts) >= 3:
+            return parts[0], parts[1], parts[2]
+    return None
 
 
 def list_tree(rev: str, prefix: str, cwd: Path) -> list[str]:

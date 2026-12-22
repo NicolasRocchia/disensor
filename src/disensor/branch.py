@@ -191,7 +191,8 @@ def _judge_merge(out: Coverage, oid: str, parents: list[str], when: datetime, su
                                     f"modified, deleted or renamed; a declaration is written once",
                   len(requirement.demanding), len(mutations), bool(new_paths))
         return
-    if requirement.code == "all_exempt":
+    exempt = requirement.code == "all_exempt"
+    if exempt and not new_paths:
         out.exempt += 1
         return
     # Ids taken from the target as it was when the PR merged, its first parent,
@@ -223,16 +224,20 @@ def _judge_merge(out: Coverage, oid: str, parents: list[str], when: datetime, su
     if requirement.code == "no_common_gate":
         errors.insert(0, requirement.reason)
     rejected = [a for a in artifacts if not a.valid]
-    if coverage_errors and rejected:
-        # The PR did bring a declaration and the gate would have refused it:
-        # its own error says why better than "no valid declaration" does.
+    if rejected:
+        # The gate fails a PR on any declaration it refuses, also when another
+        # one covers the change or every path is exempt. It goes before the
+        # coverage errors: its own error says why better than "no valid
+        # declaration" does.
         errors.append(f"`{rejected[0].path}`: {rejected[0].errors[0]}")
     errors.extend(coverage_errors)
-    if not errors:
+    if errors:
+        uncovered(requirement.code, errors[0], len(requirement.demanding), 0, bool(artifacts))
+    elif exempt:
+        out.exempt += 1
+    else:
         out.merges += 1
         out.covered += 1
-        return
-    uncovered(requirement.code, errors[0], len(requirement.demanding), 0, bool(artifacts))
 
 
 def _historical_ids(rev: str, evidence_root: str, repo: Path, blobs: dict[str, str | None]) -> tuple[set[str], list[str]]:
@@ -246,7 +251,7 @@ def _historical_ids(rev: str, evidence_root: str, repo: Path, blobs: dict[str, s
     ids: set[str] = set()
     unreadable: list[str] = []
     for blob, name in gitctx.tree_files(rev, evidence_root, repo):
-        if not name.endswith(".json"):
+        if not gate.is_immediate_json(name, evidence_root):
             continue
         ids.add(gate.event_key(PurePosixPath(name).stem))
         if blob not in blobs:
