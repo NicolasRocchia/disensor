@@ -304,6 +304,31 @@ def test_a_file_in_a_subdirectory_of_the_evidence_is_not_a_record_the_walk_has_t
     assert (c.merges, c.covered, c.uncovered) == (2, 2, [])
 
 
+def test_an_exempt_merge_without_a_declaration_is_still_judged_on_the_history_it_lands_on(repo):
+    """El gate lee la historia de la punta del destino en todos los PR, tambien
+    en el que solo toca rutas exentas y no agrega declaraciones, y lo rechaza si
+    un archivo no se puede leer. El recorrido lo contaba como exento (#230)."""
+    from disensor.gate import run_gate
+    repo.branch_merge("covered", "merge with a declaration", files={"src/b.py": "b"}, declare="full")
+    clean = repo.branch_merge("docs-before", "merge of docs only", files={"docs/a.md": "a"})
+    repo.write(".residue/legacy.json", "{ this is not valid json")
+    base = repo.commit("a file that does not parse, straight under the evidence", AFTER)
+    repo.git("switch", "-q", "-c", "docs-after")
+    repo.write("docs/b.md", "b")
+    head = repo.commit("docs-after: docs", AFTER)
+    assert run_gate(".residue", "disensor.config.json", base, head, repo.path, post=False, report=False) == 1
+    repo.git("switch", "-q", "main")
+    repo.git("merge", "-q", "--no-ff", "-m", "merge of docs only, after the file", "docs-after", date=AFTER)
+    after = repo.git("rev-parse", "HEAD")
+    c = coverage_of(repo)
+    assert c.error is None
+    assert (c.covered, c.exempt) == (1, 1)
+    assert [row["oid"] for row in c.uncovered] == [after] and clean != after
+    row = c.uncovered[0]
+    assert row["code"] == "all_exempt" and not row["declares"]
+    assert "[G8]" in row["reason"] and "legacy.json" in row["reason"]
+
+
 def test_a_symlink_named_like_a_declaration_is_not_a_record_the_walk_has_to_read(repo):
     """La misma lectura que el gate, lugar y tipo: un symlink bajo la evidencia
     entro como cambio ordinario y no es historia. No deja sin cobertura a los
