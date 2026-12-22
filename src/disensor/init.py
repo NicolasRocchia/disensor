@@ -635,11 +635,20 @@ def upgrade(root: Path, args) -> int:
         # instalacion vieja y ahora opera con otro agente: si aca se toca
         # CLAUDE.md, la bandera no cumple donde mas hace falta.
         report.append("skipped CLAUDE.md (--only-skill)")
-        peor = max(peor, _upgrade_skill(root, report))
+        peor = max(peor, _upgrade_skill(root, ".claude/skills/disensor/SKILL.md", report))
+    elif args.claude_global:
+        # Las mismas ramas que main_init: quien instalo en el home actualiza el
+        # home. La guarda global queda antes del encabezado y no se toca.
+        home = Path.home()
+        peor = max(peor, _upgrade_claude(
+            home / ".claude" / "CLAUDE.md", CLAUDE_SECTION, "~/.claude/CLAUDE.md (global)", report,
+        ))
+        if not args.no_skill:
+            peor = max(peor, _upgrade_skill(home, "~/.claude/skills/disensor/SKILL.md (global)", report))
     elif not args.no_claude:
         peor = max(peor, _upgrade_claude(root / "CLAUDE.md", CLAUDE_SECTION, "CLAUDE.md", report))
         if not args.no_skill:
-            peor = max(peor, _upgrade_skill(root, report))
+            peor = max(peor, _upgrade_skill(root, ".claude/skills/disensor/SKILL.md", report))
 
     if not args.no_workflow:
         _upgrade_workflow(root, report)
@@ -657,15 +666,15 @@ def upgrade(root: Path, args) -> int:
     return peor
 
 
-def _upgrade_skill(root: Path, report: list[str]) -> int:
-    path = root / ".claude" / "skills" / "disensor" / "SKILL.md"
+def _upgrade_skill(base: Path, label: str, report: list[str]) -> int:
+    path = base / ".claude" / "skills" / "disensor" / "SKILL.md"
     if not path.exists():
-        report.append("absent .claude/skills/disensor/SKILL.md")
+        report.append(f"absent {label}")
         return 0
     actual, newline = _read_as_is(path)
     version = _managed_version(actual)
     if version == BLOCK_VERSION:
-        report.append(f"current .claude/skills/disensor/SKILL.md (block v{BLOCK_VERSION})")
+        report.append(f"current {label} (block v{BLOCK_VERSION})")
         return 0
     if _block_hash(actual) in KNOWN_BLOCKS["skill"]:
         origen = f"runbook v{version}"
@@ -674,12 +683,12 @@ def _upgrade_skill(root: Path, report: list[str]) -> int:
         origen = "guide"
     else:
         report.append(
-            "CONFLICT .claude/skills/disensor/SKILL.md: it was edited, or comes from a version "
+            f"CONFLICT {label}: it was edited, or comes from a version "
             "this disensor does not recognise. Nothing was touched"
         )
         return UPGRADE_CONFLICT
     _write(path, (SKILL_FRONTMATTER + RUNBOOK).replace("\n", newline))
-    report.append(f"upgraded .claude/skills/disensor/SKILL.md ({origen} -> runbook v{BLOCK_VERSION})")
+    report.append(f"upgraded {label} ({origen} -> runbook v{BLOCK_VERSION})")
     return 0
 
 

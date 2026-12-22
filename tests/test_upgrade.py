@@ -21,6 +21,7 @@ from disensor.guide import guide_text
 from disensor.init import (
     BLOCK_VERSION,
     CLAUDE_HEADING,
+    GLOBAL_GUARD,
     KNOWN_BLOCKS,
     RUNBOOK,
     SKILL_FRONTMATTER,
@@ -246,6 +247,76 @@ def test_upgrade_with_only_skill_leaves_claude_md_untouched(repo: Path, monkeypa
     correr(repo, monkeypatch, "--upgrade", "--only-skill", "--no-workflow")
     assert (repo / "CLAUDE.md").read_bytes() == antes
     assert "skipped CLAUDE.md" in capsys.readouterr().out
+
+
+@pytest.fixture
+def home(monkeypatch, tmp_path_factory) -> Path:
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))  # Path.home() en Windows
+    return home
+
+
+def instalacion_global_013(home: Path) -> tuple[Path, Path]:
+    """El home como lo dejaba `init --claude-global` de 0.13.0 a 0.14.0."""
+    bloque = (BLOQUES / "claude-0.13.txt").read_bytes().decode("utf-8")
+    claude = home / ".claude" / "CLAUDE.md"
+    claude.parent.mkdir(parents=True)
+    claude.write_bytes(("# Mis reglas\n\nLo mio.\n\n" + GLOBAL_GUARD + bloque).encode("utf-8"))
+    skill = home / ".claude" / "skills" / "disensor" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_bytes((BLOQUES / "skill-0.13.txt").read_bytes())
+    return claude, skill
+
+
+def test_upgrade_with_claude_global_upgrades_the_installation_in_the_home(repo: Path, home: Path, monkeypatch, capsys):
+    """`upgrade` no leia --claude-global: actualizaba el repositorio, que quien
+    instalo en global no usa, y el home quedaba con el texto viejo detras de
+    una salida normal (#202)."""
+    claude, skill = instalacion_global_013(home)
+    assert correr(repo, monkeypatch, "--upgrade", "--claude-global", "--no-workflow") == 0
+    salida = capsys.readouterr().out
+    assert f"upgraded ~/.claude/CLAUDE.md (global) (v0.13 -> v{BLOCK_VERSION})" in salida
+    assert f"upgraded ~/.claude/skills/disensor/SKILL.md (global) (runbook v0.13 -> runbook v{BLOCK_VERSION})" in salida
+    texto = claude.read_bytes().decode("utf-8")
+    assert texto.startswith("# Mis reglas\n\nLo mio.\n\n" + GLOBAL_GUARD + CLAUDE_HEADING), \
+        "lo ajeno y la guarda global quedan como estaban, antes del bloque"
+    assert texto.count(GLOBAL_GUARD) == 1 and f"disensor:block v{BLOCK_VERSION}" in texto
+    assert skill.read_bytes().decode("utf-8") == SKILL_FRONTMATTER + RUNBOOK
+    assert not (repo / "CLAUDE.md").exists() and not (repo / ".claude").exists(), \
+        "como en init, --claude-global escribe en el home en vez de en el repositorio"
+    assert correr(repo, monkeypatch, "--upgrade", "--claude-global", "--no-workflow") == 0
+    assert "upgraded" not in capsys.readouterr().out, "la segunda corrida no tiene nada que hacer"
+
+
+def test_upgrade_with_claude_global_leaves_the_section_of_the_repository_alone(repo: Path, home: Path, monkeypatch):
+    instalacion_global_013(home)
+    instalacion_vieja(repo)
+    antes = (repo / "CLAUDE.md").read_bytes()
+    skill_antes = (repo / ".claude" / "skills" / "disensor" / "SKILL.md").read_bytes()
+    assert correr(repo, monkeypatch, "--upgrade", "--claude-global", "--no-workflow") == 0
+    assert (repo / "CLAUDE.md").read_bytes() == antes
+    assert (repo / ".claude" / "skills" / "disensor" / "SKILL.md").read_bytes() == skill_antes
+
+
+def test_upgrade_without_claude_global_leaves_the_home_alone(repo: Path, home: Path, monkeypatch):
+    claude, skill = instalacion_global_013(home)
+    antes, skill_antes = claude.read_bytes(), skill.read_bytes()
+    instalacion_vieja(repo)
+    assert correr(repo, monkeypatch, "--upgrade", "--no-workflow") == 0
+    assert (claude.read_bytes(), skill.read_bytes()) == (antes, skill_antes)
+
+
+def test_an_edited_global_block_is_left_alone(repo: Path, home: Path, monkeypatch, capsys):
+    claude, skill = instalacion_global_013(home)
+    claude.write_bytes(claude.read_bytes().replace(b"disensor round", b"disensor round (ojo)", 1))
+    skill.write_bytes(skill.read_bytes() + b"\nUna linea mia.\n")
+    antes, skill_antes = claude.read_bytes(), skill.read_bytes()
+    assert correr(repo, monkeypatch, "--upgrade", "--claude-global", "--no-workflow") == UPGRADE_CONFLICT
+    salida = capsys.readouterr().out
+    assert "CONFLICT ~/.claude/CLAUDE.md (global)" in salida
+    assert "CONFLICT ~/.claude/skills/disensor/SKILL.md (global)" in salida
+    assert (claude.read_bytes(), skill.read_bytes()) == (antes, skill_antes)
 
 
 def test_a_rejected_invocation_writes_nothing(tmp_path, monkeypatch, capsys):
