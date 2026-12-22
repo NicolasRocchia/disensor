@@ -684,6 +684,19 @@ def test_unreadable_historical_evidence_fails_closed(repo, capsys):
     assert "cannot be read" in out(capsys)
 
 
+def test_a_file_in_a_subdirectory_of_the_evidence_is_not_historical_evidence(repo, capsys):
+    """Un `.json` en un subdirectorio entra como cambio ordinario, y lo que nunca
+    fue una declaracion no pasa a ser un registro que el gate tiene que leer:
+    si no parsea, trababa todos los PR siguientes (#204)."""
+    repo.write(".residue/sub/notes.json", "{ this is not valid json")
+    first = repo.commit("chore: a file that entered as an ordinary change")
+    repo.write("src/a.py", "one")
+    code = repo.commit("feat")
+    repo.artifact("diff", head=code, base=first)
+    head = repo.commit("docs(residue)")
+    assert repo.run(first, head) == 0, out(capsys)
+
+
 def commit_through_objects(repo: Repo, parent: str, message: str, *, top: dict[str, str] | None = None,
                            evidence: dict[str, str] | None = None) -> str:
     """A commit on `parent` adding files at the root and under `.residue/`, without a checkout.

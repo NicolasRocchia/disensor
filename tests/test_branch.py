@@ -231,6 +231,19 @@ def test_a_declaration_the_gate_rejects_on_its_own_checks_covers_nothing(repo):
     assert c.uncovered[0]["declares"] and "[G2]" in c.uncovered[0]["reason"]
 
 
+def test_a_file_in_a_subdirectory_of_the_evidence_is_not_a_record_the_walk_has_to_read(repo):
+    """La misma lectura que el gate: un `.json` en un subdirectorio de la
+    evidencia entro como cambio ordinario y no es historia. Si no parsea, no
+    deja sin cobertura a los merges que vienen despues (#204)."""
+    repo.branch_merge("covered", "merge with a declaration", files={"src/b.py": "b"}, declare="full")
+    repo.write(".residue/sub/notes.json", "{ this is not valid json")
+    repo.commit("a file under a subdirectory of the evidence", AFTER)
+    repo.branch_merge("after", "merge with a declaration, after the file", files={"src/c.py": "c"}, declare="full")
+    c = coverage_of(repo)
+    assert c.error is None
+    assert (c.merges, c.covered, c.uncovered) == (2, 2, [])
+
+
 def test_an_event_id_recorded_on_the_target_after_the_branch_was_created_is_taken(repo):
     """G8 reads the ids from the target as it was when the PR merged, its
     first parent, not from the merge base: a long-lived branch that reuses an
