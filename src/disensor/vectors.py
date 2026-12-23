@@ -366,6 +366,7 @@ def _date_time_cases(diff: dict) -> list[tuple[str, dict, bool, set[str]]]:
         "hour_24": "2026-07-15T24:00:00Z",
         "leap_second": "2026-12-31T23:59:60Z",
         "offset_of_24_hours": "2026-07-15T18:40:00+24:00",
+        "year_0000": "0000-02-29T00:00:00Z",
     }
     for name, value in refused.items():
         m = copy.deepcopy(diff)
@@ -386,7 +387,7 @@ def _date_time_cases(diff: dict) -> list[tuple[str, dict, bool, set[str]]]:
     admitted = {
         "lowercase_with_a_long_fraction": "2026-07-15t21:40:00.123456789z",
         "leap_day_with_offset": "2028-02-29T23:59:59+05:30",
-        "year_0000_with_unknown_offset": "0000-02-29T00:00:00-00:00",
+        "unknown_offset_at_the_first_instant": "0001-01-01T00:00:00-00:00",
     }
     for name, value in admitted.items():
         m = copy.deepcopy(diff)

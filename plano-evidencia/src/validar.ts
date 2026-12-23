@@ -68,7 +68,7 @@ const DATE_TIME_FORM =
 
 // The arithmetic of rules.py and no Date: `new Date` rolls 30 February into
 // March instead of refusing it, and the datetime of Python does not hold year
-// 0000. A leap second is refused on both sides.
+// 0000. A leap second and year 0000 are refused on both sides.
 export function dateTimeProblem(value: string): string | null {
   const m = DATE_TIME_FORM.exec(value);
   if (m === null) {
@@ -77,6 +77,7 @@ export function dateTimeProblem(value: string): string | null {
   const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (year === 0) return "names year 0000, which the readers of this field cannot hold";
   if (month < 1 || month > 12 || day < 1 || day > days[month - 1]) {
     return "names a date that does not exist";
   }

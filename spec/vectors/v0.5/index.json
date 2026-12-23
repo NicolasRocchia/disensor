@@ -92,9 +92,10 @@
     "r16_created_at_hour_24",
     "r16_created_at_leap_second",
     "r16_created_at_offset_of_24_hours",
+    "r16_created_at_year_0000",
     "r16_lead_acceptance_date_without_zone",
     "valid_date_time_lowercase_with_a_long_fraction",
     "valid_date_time_leap_day_with_offset",
-    "valid_date_time_year_0000_with_unknown_offset"
+    "valid_date_time_unknown_offset_at_the_first_instant"
   ]
 }

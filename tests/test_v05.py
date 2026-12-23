@@ -175,6 +175,8 @@ REFUSED_DATE_TIMES = [
     "2026-12-31T23:59:60Z",
     "2026-07-15T18:40:00+24:00",
     "2026-07-15T18:40:00+03:60",
+    "0000-02-29T00:00:00Z",
+    "0000-01-01T00:00:00-23:59",
 ]
 ADMITTED_DATE_TIMES = [
     "2026-07-15T18:40:00-03:00",
@@ -184,7 +186,7 @@ ADMITTED_DATE_TIMES = [
     "2026-07-15T18:40:00-00:00",
     "2028-02-29T23:59:59+05:30",
     "2000-02-29T00:00:00+23:59",
-    "0000-02-29T00:00:00Z",
+    "0001-01-01T00:00:00+23:59",
     "9999-12-31T23:59:59-23:59",
 ]
 
@@ -196,9 +198,13 @@ def test_r16_refuses_a_created_at_that_is_not_an_rfc_3339_date_time_with_its_zon
 
 
 @pytest.mark.parametrize("value", ADMITTED_DATE_TIMES)
-def test_r16_admits_every_spelling_rfc_3339_gives_an_instant(diff, value):
+def test_r16_admits_a_date_time_and_the_report_can_date_it(diff, value):
+    from disensor.report import parse_created
+
     diff["event"]["created_at"] = value
     assert validate_artifact(diff) == []
+    when, naive = parse_created(value)
+    assert when is not None and not naive
 
 
 def test_r16_reaches_the_date_of_a_lead_acceptance(diff):

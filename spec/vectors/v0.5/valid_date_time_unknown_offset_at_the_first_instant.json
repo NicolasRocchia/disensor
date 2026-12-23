@@ -1,5 +1,5 @@
 {
-  "name": "valid_date_time_year_0000_with_unknown_offset",
+  "name": "valid_date_time_unknown_offset_at_the_first_instant",
   "expected": {
     "valid": true,
     "rules": []
@@ -9,7 +9,7 @@
     "profile": "full",
     "event": {
       "event_id": "7c8d9e0f-1a2b-4c3d-8e5f-6a7b8c9d0e1f",
-      "created_at": "0000-02-29T00:00:00-00:00",
+      "created_at": "0001-01-01T00:00:00-00:00",
       "repository": "https://github.com/ejemplo/sistema-interno",
       "pr": "https://github.com/ejemplo/sistema-interno/pull/214",
       "base_commit": "c0ffee1",

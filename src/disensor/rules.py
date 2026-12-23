@@ -341,7 +341,8 @@ def date_time_problem(value: str) -> str | None:
     Arithmetic over the digits and no date library: both implementations have to
     accept the same strings, and `datetime` and the `Date` of JS disagree at the
     edges, where one refuses year 0000 and the other rolls 30 February into
-    March. A leap second is refused: neither of them can hold 23:59:60, and a
+    March. A leap second and year 0000 are refused, though RFC 3339 has both:
+    neither type can hold 23:59:60, `datetime` cannot hold year 0000, and a
     value its readers cannot represent is not one to hand them as valid.
     """
     m = DATE_TIME_FORM.fullmatch(value)
@@ -350,6 +351,8 @@ def date_time_problem(value: str) -> str | None:
     year, month, day, hour, minute, second = (int(m.group(k)) for k in range(1, 7))
     leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
     days = (31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    if year == 0:
+        return "names year 0000, which the readers of this field cannot hold"
     if not 1 <= month <= 12 or not 1 <= day <= days[month - 1]:
         return "names a date that does not exist"
     if hour > 23 or minute > 59 or second > 59:
@@ -365,8 +368,7 @@ def parse_date_time(value: str) -> datetime | None:
     For the readers: `datetime.fromisoformat` does not read everything the rule
     admits (a lowercase `z`, a fraction that is not three or six digits before
     Python 3.11), and a declaration the validator accepted is not one the report
-    gets to call undated. None for what the rule refuses and for year 0000,
-    which `datetime` cannot hold.
+    gets to call undated. None for what the rule refuses.
     """
     if date_time_problem(value) is not None:
         return None
@@ -378,10 +380,7 @@ def parse_date_time(value: str) -> datetime | None:
         offset = timedelta(hours=int(m.group(9)), minutes=int(m.group(10)))
         if m.group(8) == "-":
             offset = -offset
-    try:
-        return datetime(year, month, day, hour, minute, second, micro, tzinfo=timezone(offset))
-    except ValueError:
-        return None
+    return datetime(year, month, day, hour, minute, second, micro, tzinfo=timezone(offset))
 
 
 def _date_time_errors(a: dict, error) -> None:
