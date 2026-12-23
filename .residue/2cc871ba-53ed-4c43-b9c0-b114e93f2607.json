@@ -1,0 +1,139 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "2cc871ba-53ed-4c43-b9c0-b114e93f2607",
+    "created_at": "2026-12-22T22:37:35-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "6a7e80f9f7f823042279530ac22f3a1fb408d753",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "983ab9b358949b92880b58fc7f3787634ffa3801"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-fable-5-2"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [
+    {
+      "id": "h1",
+      "origin": "r1",
+      "severity": "major",
+      "title": "El panel de branch y el informe seguían tomando como evidencia un .json que no es un archivo regular",
+      "description": "Hallazgo de la primera ronda, sobre 8a0f048. El cambio de #231 aplicó la regla de que solo un archivo regular es una declaración a la historia que lee el gate, pero los otros dos lectores de la evidencia de un commit, branch._valid_declarations y report.read_tree, seguían listando con gitctx.list_tree y filtrando solo por lugar. Git entrega el blob de un symlink como el de cualquier archivo, así que una entrada 120000 inmediata bajo el directorio de evidencia cuyo blob es el texto de una declaración válida se contaba en el panel y se mostraba en el informe, aunque el gate la había dejado entrar como cambio ordinario. Los tests de symlinks que traía el cambio usaban destinos que no son JSON y por eso no ejercían el caso. El revisor agregaba que eso podía abrir un período de cobertura.",
+      "location": "src/disensor/branch.py (_valid_declarations); src/disensor/report.py (read_tree); src/disensor/gate.py (evidence_files); tests/test_branch.py",
+      "final_state": "incorporated",
+      "verification": {
+        "against": "execution",
+        "detail": "Reproducido antes del arreglo en un repositorio temporal: un commit armado por objetos con una entrada 120000 bajo .residue cuyo blob es una declaración válida hacía que el panel de branch diera 2 declaraciones y 0 inválidas donde el gate admitió una sola. La lectura del informe se confirmó por mutación: con read_tree sin mirar el modo, el test nuevo falla. Una cláusula del hallazgo no se reprodujo: con solo ese symlink el período de cobertura no se abre, porque el commit de apertura se busca con classify_changes, que ya miraba el modo; el symlink pasaba el control de que haya una declaración válida en la punta y la corrida fallaba en el siguiente, por no haber un commit que introduzca una declaración válida."
+      },
+      "fix_verification": {
+        "type": "specific_test",
+        "reference": "tests/test_branch.py::test_a_symlink_holding_a_declaration_is_evidence_for_neither_the_panel_nor_the_report y ::test_a_symlink_holding_a_declaration_is_no_declaration_at_the_tip, sobre 6a7e80f, donde gate.evidence_files pasa a ser el único lector de la evidencia de un commit, por lugar y por tipo, para el gate, el panel y el informe. Dos mutaciones detectadas, una por lector: el panel sin mirar el modo (2 tests fallan) y el informe sin mirar el modo (1 test falla). Suite completa sobre el arreglo: 1276 passed, 12 skipped. La segunda ronda, sobre 6a7e80f (554 s), no trajo hallazgos ni hipótesis y corrió la suite completa con el mismo resultado."
+      }
+    }
+  ],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": true,
+        "description": "La regla de lugar y tipo quedó en los tres lectores de la evidencia de un commit, pero no en report.read_directory, el lector de disensor report sobre el árbol de trabajo, que lista con glob y lee lo que el sistema de archivos entrega. Las dos rondas y el generador corrieron en la misma máquina con Windows, donde un symlink del repositorio se extrae como un archivo común con el texto del destino; lo que ese lector muestra en Linux o macOS ante un symlink real bajo el directorio de evidencia, que ahí se sigue hasta su destino, no se ejecutó ni está cubierto por un test. El informe que arma el gate no pasa por ese lector. Queda por decidir si el informe local tiene que aplicar la misma regla."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "Todo corrió en Windows. Los tests nuevos arman symlinks y gitlinks por objetos (hash-object, mktree, commit-tree), sin crear symlinks en disco, así que ahí corren en vez de saltearse; en Linux y macOS corren por primera vez en los jobs de tests de este PR."
+      },
+      {
+        "id": "r3",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "Brechas que declaró el revisor en la segunda ronda. Primera: corrió la suite (1276 passed, 12 skipped) sin capturar el motivo de cada salteado. El generador la repitió con -rs sobre 6a7e80f con el mismo resultado: cinco son corridas reales con costo o que plantan archivos en el home, apagadas por variable de entorno (tests/test_hardening.py); tres son límites de Windows (tests/test_degraded_mode.py, tests/test_gate.py por un nombre que NTFS no admite, y tests/test_programs.py); cuatro son de tests/test_vectors.py con motivo index. Ninguno ejercita lo que cambia este PR, y los de Windows los cubren los jobs de Linux y macOS. Segunda: no tuvo una auditoría de rutas ignoradas independiente de git. El confinamiento se verificó con git status limpio después de cada ronda, que no ve archivos ignorados ni escrituras fuera del árbol; el revisor declara haber corrido sin caché de pytest ni bytecode."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 1,
+      "valid": {
+        "incorporated": 1,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 2505
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:7436743746f62234e06d5ae024f73040955517778e2d0ad77ac53a025841ede6",
+      "report_hash": "sha256:75c40ff5dee1b18df835f48059b05f4391f791b07abae934ff13c4ca0cc6054e",
+      "reviewer_seconds": 554,
+      "consent": {
+        "recorded": true,
+        "given_at": "2026-12-09T20:22:54Z",
+        "disensor_version": "0.18.0",
+        "stdin_terminal": true,
+        "stdout_terminal": true
+      }
+    },
+    "dev.disensor.rounds": {
+      "count": 2,
+      "reviewer_seconds_total": 1115,
+      "results": [
+        {
+          "result_version": 7,
+          "base_oid": "983ab9b358949b92880b58fc7f3787634ffa3801",
+          "head_oid": "8a0f0482dca6a75aaaa98d8860aa5bcedfdec780",
+          "pack_hash": "sha256:3b1e477012ef0f3beeca11581fd7c66018efb7c79afe83a8d633a43037c10289",
+          "report_hash": "sha256:3dd8cdc4dfcc463241b0afb72f801b13f794bea8dde61d885b85b3dda791cdff",
+          "reviewer_seconds": 561,
+          "attempts": 1
+        },
+        {
+          "result_version": 7,
+          "base_oid": "983ab9b358949b92880b58fc7f3787634ffa3801",
+          "head_oid": "6a7e80f9f7f823042279530ac22f3a1fb408d753",
+          "pack_hash": "sha256:7436743746f62234e06d5ae024f73040955517778e2d0ad77ac53a025841ede6",
+          "report_hash": "sha256:75c40ff5dee1b18df835f48059b05f4391f791b07abae934ff13c4ca0cc6054e",
+          "reviewer_seconds": 554,
+          "attempts": 1
+        }
+      ]
+    }
+  }
+}

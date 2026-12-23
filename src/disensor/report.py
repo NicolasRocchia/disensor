@@ -458,17 +458,15 @@ def read_tree(rev: str, evidence_root: str, repo: Path) -> tuple[list[dict], lis
     What the gate hook uses: the same objects the gate just judged, never the
     working tree and never the synthetic merge commit a CI checkout leaves.
     """
-    depth = len(PurePosixPath(evidence_root).parts) + 1
+    from .gate import evidence_files  # gate imports this module
     pairs: list[tuple[str, str]] = []
     unreadable: list[Unreadable] = []
-    for path in gitctx.list_tree(rev, evidence_root, repo):
-        pure = PurePosixPath(path)
-        if not path.endswith(".json") or len(pure.parts) != depth:
-            continue
+    for _oid, path in evidence_files(rev, evidence_root, repo):
+        name = PurePosixPath(path).name
         try:
-            pairs.append((pure.name, gitctx.show_text(rev, path, repo)))
+            pairs.append((name, gitctx.show_text(rev, path, repo)))
         except (gitctx.GitError, UnicodeDecodeError) as exc:
-            unreadable.append(Unreadable(pure.name, f"cannot read at {rev[:7]} ({exc})"))
+            unreadable.append(Unreadable(name, f"cannot read at {rev[:7]} ({exc})"))
     declarations, more = read_declarations(pairs)
     return declarations, sorted(unreadable + more, key=lambda u: u.file)
 

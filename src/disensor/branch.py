@@ -192,13 +192,12 @@ def _judge_merge(out: Coverage, oid: str, parents: list[str], when: datetime, su
                   len(requirement.demanding), len(mutations), bool(new_paths))
         return
     exempt = requirement.code == "all_exempt"
-    if exempt and not new_paths:
-        out.exempt += 1
-        return
     # Ids taken from the target as it was when the PR merged, its first parent,
     # like the gate reads them from the target tip and not from the merge base:
     # an id recorded on the target after the branch was created is just as
     # taken, and reading only the merge base would let an old branch reuse it.
+    # Read before anything is counted as exempt: the gate reads the history of
+    # every PR and fails the one that adds no declaration too.
     historical, unreadable = _historical_ids(parents[0], evidence_root, repo, blobs)
     errors: list[str] = []
     if unreadable:
@@ -250,9 +249,7 @@ def _historical_ids(rev: str, evidence_root: str, repo: Path, blobs: dict[str, s
     """
     ids: set[str] = set()
     unreadable: list[str] = []
-    for blob, name in gitctx.tree_files(rev, evidence_root, repo):
-        if not gate.is_immediate_json(name, evidence_root):
-            continue
+    for blob, name in gate.evidence_files(rev, evidence_root, repo):
         ids.add(gate.event_key(PurePosixPath(name).stem))
         if blob not in blobs:
             try:
@@ -279,13 +276,9 @@ def _valid_declarations(tip: str, evidence_root: str, repo: Path) -> tuple[list[
     check the gate applies, opens the period or counts as evidence here. The
     number of files left out travels to the panel.
     """
-    depth = len(PurePosixPath(evidence_root).parts) + 1
     valid: list[tuple[str, dict]] = []
     invalid = 0
-    for path in gitctx.list_tree(tip, evidence_root, repo):
-        pure = PurePosixPath(path)
-        if not path.endswith(".json") or len(pure.parts) != depth:
-            continue
+    for _oid, path in gate.evidence_files(tip, evidence_root, repo):
         try:
             raw = json.loads(gitctx.show_text(tip, path, repo))
         except (gitctx.GitError, UnicodeDecodeError, ValueError):
@@ -294,7 +287,7 @@ def _valid_declarations(tip: str, evidence_root: str, repo: Path) -> tuple[list[
         if not isinstance(raw, dict) or validate_artifact(raw):
             invalid += 1
             continue
-        valid.append((pure.name, raw))
+        valid.append((PurePosixPath(path).name, raw))
     return valid, invalid
 
 
