@@ -145,3 +145,83 @@ def test_v04_does_not_know_the_gap_reason_reviewer_confinement():
     viejo["residue"]["items"].append({"id": "r9", "class": "execution_gap", "gap_reason": "reviewer_confinement",
                                       "requires_human_attention": True, "description": "El revisor no corrio la suite: su confinamiento no admite los temporales del runner."})
     assert any("[schema]" in e for e in validate_artifact(viejo))
+
+
+FULLWIDTH_YEAR = "".join(chr(0xFF10 + int(d)) for d in "2026")
+REFUSED_DATE_TIMES = [
+    "ayer",
+    "",
+    "2026-07-15",
+    "2026-07-15T18:40:00",
+    "2026-07-15 18:40:00-03:00",
+    "2026-07-15T18:40-03:00",
+    "2026-07-15T18:40:00-0300",
+    "2026-07-15T18:40:00-03",
+    "2026-07-15T18:40:00-03:00\n",
+    " 2026-07-15T18:40:00-03:00",
+    "2026-07-15T18:40:00.-03:00",
+    "2026-07-15T18:40:00,5-03:00",
+    FULLWIDTH_YEAR + "-07-15T18:40:00-03:00",
+    "2026-00-15T18:40:00Z",
+    "2026-13-15T18:40:00Z",
+    "2026-07-00T18:40:00Z",
+    "2026-02-30T10:00:00Z",
+    "2026-04-31T10:00:00Z",
+    "2026-02-29T10:00:00Z",
+    "1900-02-29T10:00:00Z",
+    "2026-07-15T24:00:00Z",
+    "2026-07-15T18:60:00Z",
+    "2026-12-31T23:59:60Z",
+    "2026-07-15T18:40:00+24:00",
+    "2026-07-15T18:40:00+03:60",
+]
+ADMITTED_DATE_TIMES = [
+    "2026-07-15T18:40:00-03:00",
+    "2026-07-15T21:40:00Z",
+    "2026-07-15t21:40:00.123456789z",
+    "2026-07-15T21:40:00.5+00:00",
+    "2026-07-15T18:40:00-00:00",
+    "2028-02-29T23:59:59+05:30",
+    "2000-02-29T00:00:00+23:59",
+    "0000-02-29T00:00:00Z",
+    "9999-12-31T23:59:59-23:59",
+]
+
+
+@pytest.mark.parametrize("value", REFUSED_DATE_TIMES)
+def test_r16_refuses_a_created_at_that_is_not_an_rfc_3339_date_time_with_its_zone(diff, value):
+    diff["event"]["created_at"] = value
+    assert rules_of(diff) == {"R16"}
+
+
+@pytest.mark.parametrize("value", ADMITTED_DATE_TIMES)
+def test_r16_admits_every_spelling_rfc_3339_gives_an_instant(diff, value):
+    diff["event"]["created_at"] = value
+    assert validate_artifact(diff) == []
+
+
+def test_r16_reaches_the_date_of_a_lead_acceptance(diff):
+    diff["event"]["criticality_level"] = "A"
+    gaps = [i for i in diff["residue"]["items"] if i["class"] == "execution_gap"]
+    assert gaps
+    for item in gaps:
+        item["lead_acceptance"] = {"lead": "tech-lead-01", "date": "2026-07-15T19:00:00-03:00",
+                                   "record": "minutes/2026-07-15-gap-acceptance.md"}
+    assert validate_artifact(diff) == []
+    gaps[0]["lead_acceptance"]["date"] = "2026-07-15T19:00:00"
+    errors = validate_artifact(diff)
+    assert rules_of(diff) == {"R16"}
+    assert len(errors) == 1 and f"item {gaps[0]['id']}: lead_acceptance.date" in errors[0]
+
+
+def test_r16_does_not_reach_a_date_written_under_v04():
+    viejo = load("example_2_diff_gate.json", "v0.4")
+    viejo["event"]["created_at"] = "ayer"
+    assert validate_artifact(viejo) == []
+
+
+def test_new_writes_a_created_at_r16_admits(tmp_path):
+    from disensor.rules import date_time_problem
+    from disensor.template import template
+
+    assert date_time_problem(template("diff", "B", "full", tmp_path)["event"]["created_at"]) is None

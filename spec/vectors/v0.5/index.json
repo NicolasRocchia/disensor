@@ -79,6 +79,22 @@
     "r15_description_hash_on_another_reason",
     "schema_description_hash_short",
     "valid_gap_reviewer_confinement",
-    "valid_gap_unobservable_before_release"
+    "valid_gap_unobservable_before_release",
+    "r16_created_at_free_text",
+    "r16_created_at_without_zone",
+    "r16_created_at_date_only",
+    "r16_created_at_space_for_the_t",
+    "r16_created_at_offset_without_colon",
+    "r16_created_at_trailing_line_break",
+    "r16_created_at_fullwidth_digits",
+    "r16_created_at_30_february",
+    "r16_created_at_29_february_of_1900",
+    "r16_created_at_hour_24",
+    "r16_created_at_leap_second",
+    "r16_created_at_offset_of_24_hours",
+    "r16_lead_acceptance_date_without_zone",
+    "valid_date_time_lowercase_with_a_long_fraction",
+    "valid_date_time_leap_day_with_offset",
+    "valid_date_time_year_0000_with_unknown_offset"
   ]
 }

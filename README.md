@@ -244,7 +244,7 @@ field-by-field guide is `disensor guide`.
 
 - `spec/residue.schema.json`: the artifact schema (JSON Schema 2020-12), version residue/v0.5. Superseded versions keep their own frozen resource next to it.
 - `spec/examples/`: three example artifacts, including a real anonymised event and the minimized profile with no free text.
-- `src/disensor/`: Python package with the validator (rules R0 to R15), the CI gate (checks G1 to G10), the PR comment rendering, the HTML residue report (`report`), artifact and repository scaffolding (`init`), and the packaged filling guide (`GUIDE.md`).
+- `src/disensor/`: Python package with the validator (rules R0 to R16), the CI gate (checks G1 to G10), the PR comment rendering, the HTML residue report (`report`), artifact and repository scaffolding (`init`), and the packaged filling guide (`GUIDE.md`).
 - `action.yml`: composite GitHub Action, ready to use.
 - `docs/integracion-claude-code.md` (Spanish only): how the real flow (Claude Code plus a reviewer from another family) emits the artifact at the close of each event.
 - `docs/antecedentes.md` (Spanish only): where the method sits relative to the literature (residual doubt and defeaters, design rationale and its capture bottleneck, multi-agent adversarial review, governance runtimes, supply chain provenance), with the verification status of each reference.
@@ -268,7 +268,7 @@ disensor new --gate diff --level B --round ../result.json   # declaration from t
 disensor prompt --gate diff            # the adversarial brief, to hand to a reviewer from another family
 disensor pack --gate diff --base main --head HEAD          # the full package, if you drive the round yourself
 disensor new --gate diff --level B     # template prefilled in .residue/
-disensor validate .residue/<id>.json   # schema + rules R0 to R15
+disensor validate .residue/<id>.json   # schema + rules R0 to R16
 disensor gate --no-comment --base main --head HEAD   # what CI will run, locally; green writes the report
 disensor report --open                 # the residue report, in the system browser
 
@@ -622,7 +622,7 @@ disensor report --since 2026-09-01 --out /tmp/residuo.html   # recent ones only,
 
 ## What the gate enforces
 
-Per artifact (rules R0 to R15): coherence between findings and residue, counts
+Per artifact (rules R0 to R16): coherence between findings and residue, counts
 that add up, family decorrelation between generator and reviewer, mandatory
 material evidence in verifiable refutations (`text`, `link` or `hash`) against a
 verifiable target (`verification.against` other than `none`), mandatory human
@@ -635,7 +635,9 @@ models the declaration names (R4), the minimums of the degraded mode per level
 integrity of local identifiers: unique, and every reference to a reviewer
 resolves against the declared ones (R13). From residue/v0.5 they also cover
 the commitments of a plan and the follow-up a diff declaration records of them
-(R14), and an `other` execution gap, which has to say which one it is (R15).
+(R14), an `other` execution gap, which has to say which one it is (R15), and
+the `date-time` fields, which have to be an RFC 3339 date-time with its zone
+(R16).
 
 Per artifact, against the PR: level equal to the repository's declared one (G2),
 Level A blocked while governance is not validated (G3), reviewer confinement
@@ -892,12 +894,12 @@ can merge.
 
 ## Conformance between implementations
 
-`spec/vectors/` holds the conformance vectors, one suite per schema version: 11 artifacts for v0.2, 35 for v0.3, 43 for v0.4 and 79 for v0.5, each with its expected
+`spec/vectors/` holds the conformance vectors, one suite per schema version: 11 artifacts for v0.2, 35 for v0.3, 43 for v0.4 and 95 for v0.5, each with its expected
 verdict (valid or not, and the rule labels that must fire). Every validator
 implementation has to pass them identically: the Python reference runs them in
 its suite (`tests/test_vectors.py`) and the TypeScript port of the evidence
 plane runs them with `npm run conformidad`. Labels are compared, not messages.
-The vectors are regenerated with `python -m disensor.vectors <directory>`. The generator produces the current schema version and refuses to write over a suite that declares another one: overwriting a historical suite would erase the only negative coverage those rules have. The runner fails if a known version has no vectors declaring it, because otherwise a version can be claimed as supported without anything checking it, which is exactly how v0.2 got here. `spec/version_ordinality.json` carries the other shared vectors: the form of a schema identifier and which rules reach which declaration, both verified by both implementations. In total, conformance runs 168 vectors across four suites plus 28 shared cases.
+The vectors are regenerated with `python -m disensor.vectors <directory>`. The generator produces the current schema version and refuses to write over a suite that declares another one: overwriting a historical suite would erase the only negative coverage those rules have. The runner fails if a known version has no vectors declaring it, because otherwise a version can be claimed as supported without anything checking it, which is exactly how v0.2 got here. `spec/version_ordinality.json` carries the other shared vectors: the form of a schema identifier and which rules reach which declaration, both verified by both implementations. In total, conformance runs 184 vectors across four suites plus 28 shared cases.
 
 Each vector is validated under the schema of the version it declares. The
 TypeScript port implements the rules of **v0.2 to v0.5**, so the
@@ -1021,6 +1023,7 @@ what a NEW declaration has to say.
 | `plan_followups`, `plan_origin` and `gap_reason: commitment_unanswered` | The diff declaration of the same pull request says what became of each commitment: confirmed, carried into a finding, or unanswered with its cause. G10 checks it against the plans of the pull request. Reviewing the plan stays optional: a pull request that declares no plan has no rows to write. |
 | `gap_reason: unobservable_before_release` and `reviewer_confinement` | Two causes that used to fall into `other`: what only the published release can show, and a reviewer confinement that held and kept something from running. |
 | An `other` execution gap says which one it is (R15) | A description of at least 10 characters besides whitespace in the full profile, and its `description_hash` in the minimized one, which admits no text. Promised in message 2026Sep/0002 of public-agent-conformance@w3.org. |
+| `created_at` and `lead_acceptance.date` are RFC 3339 date-times with their zone (R16) | The schema always said `format: date-time`, which in JSON Schema 2020-12 is an annotation nothing checked: `"ayer"` validated and the report had to guess the date. The check is arithmetic over the digits, the same in both implementations and with no optional package behind it; a leap second is refused. R16 entered v0.5 after 0.18.0 had started emitting it, so it is the one rule that reaches declarations already written: a v0.5 declaration whose date was edited by hand into something else stops validating. `disensor new` has always written the field itself, and v0.2 to v0.4 are not reached. |
 
 **How to migrate**: nothing, for what is already written. `disensor new` emits
 v0.5, and `new --round` preloads the follow-up of the plans from the round.
@@ -1067,7 +1070,9 @@ newest first.
 
 The schema may change; each version from residue/v0.2 onwards is frozen under
 its own identifier, and a declaration keeps being validated under the rules
-that judged it when it was emitted. The Spanish-keyed residuo/v0.1 is
+that judged it when it was emitted. The one exception is R16, which entered
+residue/v0.5 after its first release (see the migration to v0.5). The
+Spanish-keyed residuo/v0.1 is
 recognised and refused with migration instructions, not validated. No version
 is committed to as the point where the schema stabilises: when there is a
 contract ratified as stable, it will be said here. Open decision: the

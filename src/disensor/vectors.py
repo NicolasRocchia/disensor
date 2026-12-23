@@ -4,7 +4,7 @@ The vectors are the shared source of truth across implementations of the
 validator (the Python reference, the TypeScript one of the evidence plane,
 and those to come). Each vector is an artifact plus the expected verdict:
 valid or not, and the set of rule labels that must fire (the label "schema"
-for shape errors, R0 to R15 for structural rules).
+for shape errors, R0 to R16 for structural rules).
 
 Labels are compared, not messages: messages are free per implementation;
 labels cannot diverge.
@@ -344,7 +344,54 @@ def cases() -> list[tuple[str, dict, bool, set[str]]]:
                                       "gap_reason": "unobservable_before_release",
                                       "description": "El wheel publicado y la pagina del indice recien existen con el tag."})
         out.append(("valid_gap_unobservable_before_release", m, True, set()))
+        out.extend(_date_time_cases(diff))
 
+    return out
+
+
+def _date_time_cases(diff: dict) -> list[tuple[str, dict, bool, set[str]]]:
+    """R16 at the places where two date parsers usually part ways."""
+    out: list[tuple[str, dict, bool, set[str]]] = []
+    fullwidth = "".join(chr(0xFF10 + int(d)) for d in "2026")
+    refused = {
+        "free_text": "ayer",
+        "without_zone": "2026-07-15T18:40:00",
+        "date_only": "2026-07-15",
+        "space_for_the_t": "2026-07-15 18:40:00-03:00",
+        "offset_without_colon": "2026-07-15T18:40:00-0300",
+        "trailing_line_break": "2026-07-15T18:40:00-03:00\n",
+        "fullwidth_digits": fullwidth + "-07-15T18:40:00-03:00",
+        "30_february": "2026-02-30T10:00:00Z",
+        "29_february_of_1900": "1900-02-29T10:00:00Z",
+        "hour_24": "2026-07-15T24:00:00Z",
+        "leap_second": "2026-12-31T23:59:60Z",
+        "offset_of_24_hours": "2026-07-15T18:40:00+24:00",
+    }
+    for name, value in refused.items():
+        m = copy.deepcopy(diff)
+        m["event"]["created_at"] = value
+        out.append((f"r16_created_at_{name}", m, False, {"R16"}))
+
+    m = copy.deepcopy(diff)
+    m["event"]["criticality_level"] = "A"
+    for i in m["residue"]["items"]:
+        if i["class"] == "execution_gap":
+            i["lead_acceptance"] = {
+                "lead": "tech-lead-01",
+                "date": "2026-07-15T19:00:00",
+                "record": "minutes/2026-07-15-gap-acceptance.md",
+            }
+    out.append(("r16_lead_acceptance_date_without_zone", m, False, {"R16"}))
+
+    admitted = {
+        "lowercase_with_a_long_fraction": "2026-07-15t21:40:00.123456789z",
+        "leap_day_with_offset": "2028-02-29T23:59:59+05:30",
+        "year_0000_with_unknown_offset": "0000-02-29T00:00:00-00:00",
+    }
+    for name, value in admitted.items():
+        m = copy.deepcopy(diff)
+        m["event"]["created_at"] = value
+        out.append((f"valid_date_time_{name}", m, True, set()))
     return out
 
 

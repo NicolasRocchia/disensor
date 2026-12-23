@@ -6,8 +6,9 @@
  * conformance vectors of spec/vectors. Same verdict and same rule labels
  * per vector, or the port is broken.
  *
- * Parity note with the reference: "format" (uuid, date-time) is not
- * validated, same as Python jsonschema without a format checker.
+ * Parity note with the reference: the schema layer does not validate
+ * "format" (uuid, date-time), same as Python jsonschema without a format
+ * checker. From residue/v0.5 the date-time fields are checked by R16.
  */
 import Ajv2020 from "ajv/dist/2020.js";
 import type { ValidateFunction } from "ajv";
@@ -60,6 +61,30 @@ export function visibleChars(text: string): number {
   let n = 0;
   for (const ch of text) if (!WHITESPACE.has(ch)) n++;
   return n;
+}
+
+const DATE_TIME_FORM =
+  /^([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?(?:[Zz]|([+-])([0-9]{2}):([0-9]{2}))$/;
+
+// The arithmetic of rules.py and no Date: `new Date` rolls 30 February into
+// March instead of refusing it, and the datetime of Python does not hold year
+// 0000. A leap second is refused on both sides.
+export function dateTimeProblem(value: string): string | null {
+  const m = DATE_TIME_FORM.exec(value);
+  if (m === null) {
+    return "is not an RFC 3339 date-time with its zone, as in 2026-07-15T18:40:00-03:00";
+  }
+  const [year, month, day, hour, minute, second] = m.slice(1, 7).map(Number);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (month < 1 || month > 12 || day < 1 || day > days[month - 1]) {
+    return "names a date that does not exist";
+  }
+  if (hour > 23 || minute > 59 || second > 59) return "names a time that does not exist";
+  if (m[8] !== undefined && (Number(m[9]) > 23 || Number(m[10]) > 59)) {
+    return "names a zone offset that does not exist";
+  }
+  return null;
 }
 
 export function erroresReglas(a: Artifact): string[] {
@@ -461,6 +486,15 @@ export function erroresReglas(a: Artifact): string[] {
         error("R15", `item ${i.id}: an 'other' execution gap needs a description of at least `
                      + `${OTHER_GAP_MIN_CHARS} characters besides whitespace: 'other' does not say which gap`);
       }
+    }
+
+    const dated: [string, string][] = [["event.created_at", a.event.created_at]];
+    for (const i of items) {
+      if ("lead_acceptance" in i) dated.push([`item ${i.id}: lead_acceptance.date`, i.lead_acceptance.date]);
+    }
+    for (const [where, value] of dated) {
+      const problem = dateTimeProblem(value);
+      if (problem !== null) error("R16", `${where} ${problem}: got ${JSON.stringify(value)}`);
     }
   }
 

@@ -1238,7 +1238,7 @@ def test_level_a_refuses_a_reviewer_without_verified_hardening(repo, capsys):
     for i in datos["residue"]["items"]:
         if i["class"] == "execution_gap":
             i["lead_acceptance"] = {
-                "lead": "quien acepta", "date": "2026-08-28",
+                "lead": "quien acepta", "date": "2026-08-28T12:00:00-03:00",
                 "record": "https://ejemplo/registro/1",
             }
     repo.write(ruta, json.dumps(datos, ensure_ascii=False))
