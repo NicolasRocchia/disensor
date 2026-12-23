@@ -2,7 +2,7 @@
 
 Two layers, in the spirit of section 12.2 of the protocol:
   1. JSON Schema: shape and conditional fields.
-  2. Structural rules R0 to R15: coherence a schema cannot express.
+  2. Structural rules R0 to R16: coherence a schema cannot express.
 
 Honest limit, declared in the protocol: the machine detects the empty field
 and the generic marker, not the false declaration. Human sampling remains
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from importlib import resources
 
 from jsonschema import Draft202012Validator
@@ -326,6 +327,80 @@ def _other_gap_errors(a: dict, error) -> None:
                          f"{OTHER_GAP_MIN_CHARS} characters besides whitespace: 'other' does not say which gap")
 
 
+# ASCII digits and fullmatch, for the reasons VERSION_FORM gives: `\d` takes any
+# Unicode digit and `match` lets a trailing line break through.
+DATE_TIME_FORM = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?"
+    r"(?:[Zz]|([+-])([0-9]{2}):([0-9]{2}))"
+)
+
+
+def date_time_problem(value: str) -> str | None:
+    """Why `value` is not an RFC 3339 date-time with its zone, or None when it is.
+
+    Arithmetic over the digits and no date library: both implementations have to
+    accept the same strings, and `datetime` and the `Date` of JS disagree at the
+    edges, where one refuses year 0000 and the other rolls 30 February into
+    March. A leap second and year 0000 are refused, though RFC 3339 has both:
+    neither type can hold 23:59:60, `datetime` cannot hold year 0000, and a
+    value its readers cannot represent is not one to hand them as valid.
+    """
+    m = DATE_TIME_FORM.fullmatch(value)
+    if m is None:
+        return "is not an RFC 3339 date-time with its zone, as in 2026-07-15T18:40:00-03:00"
+    year, month, day, hour, minute, second = (int(m.group(k)) for k in range(1, 7))
+    leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+    days = (31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+    if year == 0:
+        return "names year 0000, which the readers of this field cannot hold"
+    if not 1 <= month <= 12 or not 1 <= day <= days[month - 1]:
+        return "names a date that does not exist"
+    if hour > 23 or minute > 59 or second > 59:
+        return "names a time that does not exist"
+    if m.group(8) is not None and (int(m.group(9)) > 23 or int(m.group(10)) > 59):
+        return "names a zone offset that does not exist"
+    return None
+
+
+def parse_date_time(value: str) -> datetime | None:
+    """The instant a date-time that passes `date_time_problem` names.
+
+    For the readers: `datetime.fromisoformat` does not read everything the rule
+    admits (a lowercase `z`, a fraction that is not three or six digits before
+    Python 3.11), and a declaration the validator accepted is not one the report
+    gets to call undated. None for what the rule refuses.
+    """
+    if date_time_problem(value) is not None:
+        return None
+    m = DATE_TIME_FORM.fullmatch(value)
+    year, month, day, hour, minute, second = (int(m.group(k)) for k in range(1, 7))
+    micro = int((m.group(7) or "")[:6].ljust(6, "0"))
+    offset = timedelta(0)
+    if m.group(8) is not None:
+        offset = timedelta(hours=int(m.group(9)), minutes=int(m.group(10)))
+        if m.group(8) == "-":
+            offset = -offset
+    return datetime(year, month, day, hour, minute, second, micro, tzinfo=timezone(offset))
+
+
+def _date_time_errors(a: dict, error) -> None:
+    """R16: what the schema calls `format: date-time` is a date-time.
+
+    In Draft 2020-12 `format` is an annotation, so the schema layer let "ayer"
+    through and the report had to guess the date. The format checker of
+    jsonschema would not close it: it checks date-time only when an optional
+    package is installed and passes everything in silence when it is not, so
+    the verdict would follow whatever pip resolved.
+    """
+    dated = [("event.created_at", a["event"]["created_at"])]
+    dated += [(f"item {i['id']}: lead_acceptance.date", i["lead_acceptance"]["date"])
+              for i in a["residue"].get("items", []) if "lead_acceptance" in i]
+    for where, value in dated:
+        problem = date_time_problem(value)
+        if problem is not None:
+            error("R16", f"{where} {problem}: got {value!r}")
+
+
 def rule_errors(a: dict) -> list[str]:
     """Structural rules over an artifact already valid against the schema."""
     e: list[str] = []
@@ -537,6 +612,7 @@ def rule_errors(a: dict) -> list[str]:
     if applies_from(a["schema"], "residue/v0.5"):
         _plan_followup_errors(a, error)
         _other_gap_errors(a, error)
+        _date_time_errors(a, error)
 
     return e
 

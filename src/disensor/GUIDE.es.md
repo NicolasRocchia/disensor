@@ -304,7 +304,9 @@ persona. O `items` o la ausencia expresa, nunca un campo vacío.
     `requires_human_attention: true`).
   - `execution_gap`: comportamiento que la ejecución no pudo arbitrar; agregá
     `gap_reason`. En Nivel A un gap de ejecución bloquea el merge hasta que un
-    referente técnico lo acepte por escrito (`lead_acceptance`, R5). Los
+    referente técnico lo acepte por escrito (`lead_acceptance`, R5), con una
+    `date` que es una fecha y hora RFC 3339 con su zona, como
+    `2026-07-15T19:00:00-03:00` (R16): un día suelto se rechaza. Los
     motivos: `environment_not_reproducible`, `third_party_no_test_environment`,
     `unobservable_before_release` (solo la release publicada puede mostrarlo,
     como el paquete o la Action en el tag), `reviewer_confinement` (el
@@ -389,5 +391,6 @@ sin hallazgos; R11 revisor degradado sin su ítem `reviewer_correlation`; R12
 endurecimiento no verificado sin su ítem `reviewer_hardening_gap`; R13
 identificadores duplicados o referencias a un revisor no declarado; R14
 compromisos de un plan y su seguimiento; R15 un gap de ejecución `other` que no
-dice cuál; errores de forma del `schema` (campos requeridos que faltan,
+dice cuál; R16 un campo `date-time` que no es una fecha y hora RFC 3339 con su
+zona; errores de forma del `schema` (campos requeridos que faltan,
 enums equivocados, patrones mal).

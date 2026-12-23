@@ -298,7 +298,9 @@ Either `items` or the express absence, never an empty field.
     `requires_human_attention: true`).
   - `execution_gap`: behavior execution could not arbitrate; add
     `gap_reason`. In Level A an execution gap blocks the merge until a
-    technical lead accepts it in writing (`lead_acceptance`, R5). The reasons:
+    technical lead accepts it in writing (`lead_acceptance`, R5), with a
+    `date` that is an RFC 3339 date-time with its zone, as in
+    `2026-07-15T19:00:00-03:00` (R16): a bare day is refused. The reasons:
     `environment_not_reproducible`, `third_party_no_test_environment`,
     `unobservable_before_release` (only the published release can show it,
     such as the package or the action at the tag), `reviewer_confinement` (the
@@ -381,4 +383,5 @@ R11 degraded reviewer without its `reviewer_correlation` item; R12 unverified
 hardening without its `reviewer_hardening_gap` item; R13 duplicated
 identifiers or references to an undeclared reviewer; R14 plan commitments and
 their follow-up; R15 an `other` execution gap that does not say which;
+R16 a `date-time` field that is not an RFC 3339 date-time with its zone;
 `schema` shape errors (missing required fields, wrong enums, bad patterns).

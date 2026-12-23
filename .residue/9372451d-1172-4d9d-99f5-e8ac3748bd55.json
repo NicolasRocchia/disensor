@@ -1,0 +1,140 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "9372451d-1172-4d9d-99f5-e8ac3748bd55",
+    "created_at": "2026-12-23T12:48:53-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "dcc3b413193dcfd17f3a3c64016fcc4d60103a4f",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "8d12020d5fafd9344a684a609664356fe98a272a"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-fable-5-2"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [
+    {
+      "id": "h1",
+      "origin": "r1",
+      "severity": "minor",
+      "title": "R16 aceptaba el año 0000, que el informe no puede fechar",
+      "description": "Hallazgo de la primera ronda, sobre abc826e. La regla nueva aceptaba 0000-02-29T00:00:00Z, que RFC 3339 admite, y lo traía como vector MUST-PASS. El datetime de Python no representa el año 0000, así que rules.parse_date_time devolvía None y report.parse_created dejaba sin fecha una declaración v0.5 que el validador había aceptado. Eso contradecía la invariante que el propio cambio escribía en el docstring de parse_date_time: una declaración aceptada no es una que el informe pueda llamar sin fecha. El generador lo había dejado anotado como excepción en ese docstring en vez de cerrarlo.",
+      "location": "src/disensor/rules.py (date_time_problem, parse_date_time); plano-evidencia/src/validar.ts (dateTimeProblem); spec/vectors/v0.5; tests/test_v05.py",
+      "final_state": "incorporated",
+      "verification": {
+        "against": "execution",
+        "detail": "Reproducido sobre abc826e con una sonda que pasa cada valor por el validador y por el informe entero (read_declarations, aggregate, render_declarations): con el año 0000 la declaración validaba, parse_created devolvía None y el HTML decía fecha ilegible. La misma sonda mostró que es el único borde afectado: 0001-01-01 con desplazamiento +23:59, 9999-12-31 con -23:59 y una z minúscula con fracción validan y el informe los fecha."
+      },
+      "remedy_adjustment": "El revisor dejaba dos salidas: alinear el dominio de R16 con lo que el informe puede representar, o hacer que el informe maneje el año 0000. Quedó la primera: R16 rechaza el año 0000 en las dos implementaciones, con el mismo criterio con el que ya rechazaba el segundo intercalar, aunque RFC 3339 admite los dos.",
+      "fix_verification": {
+        "type": "specific_test",
+        "reference": "Sobre dcc3b41: tests/test_v05.py::test_r16_refuses_a_created_at_that_is_not_an_rfc_3339_date_time_with_its_zone con 0000-02-29T00:00:00Z y 0000-01-01T00:00:00-23:59, y ::test_r16_admits_a_date_time_and_the_report_can_date_it, que exige para cada fecha de la lista de admitidas que valide y que parse_created la feche. El vector r16_created_at_year_0000 obliga al port a lo mismo. Dos mutaciones detectadas, admitir el año 0000 en rules.py (2 tests fallan) y en validar.ts (la conformidad diverge en 1 vector), dentro de 21 de 21 sobre el cambio entero. Suite completa: 1338 passed, 12 skipped. La segunda ronda, sobre dcc3b41 (423 s), no trajo hallazgos ni hipótesis y corrió la suite, la conformidad (185 vectores, cero divergencias) y los tests del plano."
+      }
+    }
+  ],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": true,
+        "description": "R16 entra en residue/v0.5 dos semanas después de que la 0.18.0 empezara a emitirla, por decisión del dueño: es la única regla que alcanza a declaraciones ya escritas, y el README lo dice. Lo que ninguna ejecución pudo arbitrar es cuántas declaraciones v0.5 ajenas dejan de validar. Se midieron las 237 de los tres repositorios conocidos (Disensor 129, perejil-app 77, Poligono 31) y las 237 pasan, pero todas traen solo created_at, que escribe disensor new. lead_acceptance.date lo escribe una persona, no aparece en ninguna de las 237, y un fixture de los tests del propio repositorio lo tenía como día suelto (2026-08-28), que la regla rechaza. Lo que pase con declaraciones de terceros recién se ve después de publicar la versión."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "Las dos rondas y el generador corrieron en la misma máquina con Windows; el generador, con Python 3.14. El camino que parse_date_time le agrega al informe importa sobre todo en Python 3.10, donde fromisoformat no lee una fracción que no tenga tres o seis dígitos: con 3.14 solo lo ejercita la z minúscula. El job de tests con Python 3.10 y los de Linux y macOS corren ese camino por primera vez en este PR. El revisor no pudo lanzar npm run typecheck porque su entorno resuelve Node 16: en la primera ronda quedó sin resultado y en la segunda corrió el mismo compilador directo (node node_modules/typescript/lib/tsc.js --noEmit) y pasó. El generador lo corrió con Node 22.23.2, en verde, que es lo que usa el job conformidad-ts."
+      },
+      {
+        "id": "r3",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "Los 12 tests salteados en Windows no corrieron en las rondas ni en la suite del generador (1338 passed, 12 skipped en los dos lados): cinco son corridas reales con costo o que plantan archivos en el home, apagadas por variable de entorno; tres son límites de Windows que cubren los jobs de Linux y macOS; cuatro son de tests/test_vectors.py. Ninguno ejercita R16. El confinamiento se verificó con git status limpio después de cada ronda, que no ve archivos ignorados ni escrituras fuera del árbol: en la segunda el revisor declara haber redirigido la caché de npm a un directorio temporal, y en las dos usó el node_modules de plano-evidencia que el generador había instalado antes de la primera ronda."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 1,
+      "valid": {
+        "incorporated": 1,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 1534
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:35f4df2249cd896c643ba697616e17e607339f8e7566da87a37b805b33625897",
+      "report_hash": "sha256:25e7e409f2d55b0e7503c8b2260569e7ebf531f4675e170d224e2338e039f3a9",
+      "reviewer_seconds": 423,
+      "consent": {
+        "recorded": true,
+        "given_at": "2026-12-09T20:22:54Z",
+        "disensor_version": "0.18.0",
+        "stdin_terminal": true,
+        "stdout_terminal": true
+      }
+    },
+    "dev.disensor.rounds": {
+      "count": 2,
+      "reviewer_seconds_total": 850,
+      "results": [
+        {
+          "result_version": 7,
+          "base_oid": "8d12020d5fafd9344a684a609664356fe98a272a",
+          "head_oid": "abc826e8e0ae07ff3bdd73adb942d7e2e4794edd",
+          "pack_hash": "sha256:7164cf49e9c33c99ffe18a8635f93dc4d8646b4f8562e5d2c71d6240f64f51a5",
+          "report_hash": "sha256:b1f76371b0a5e4f7a61e1991bfdc0d137c2527ecdc00549c508cd5cc7974a819",
+          "reviewer_seconds": 427,
+          "attempts": 1
+        },
+        {
+          "result_version": 7,
+          "base_oid": "8d12020d5fafd9344a684a609664356fe98a272a",
+          "head_oid": "dcc3b413193dcfd17f3a3c64016fcc4d60103a4f",
+          "pack_hash": "sha256:35f4df2249cd896c643ba697616e17e607339f8e7566da87a37b805b33625897",
+          "report_hash": "sha256:25e7e409f2d55b0e7503c8b2260569e7ebf531f4675e170d224e2338e039f3a9",
+          "reviewer_seconds": 423,
+          "attempts": 1
+        }
+      ]
+    }
+  }
+}

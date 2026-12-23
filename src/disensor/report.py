@@ -44,7 +44,7 @@ from typing import Iterable
 
 from . import __version__, gitctx
 from .render import is_link
-from .rules import applies_from
+from .rules import applies_from, parse_date_time
 
 DEFAULT_DIRECTORY = ".residue"
 DEFAULT_OUT = "informe-residuo.html"
@@ -216,7 +216,7 @@ def parse_created(raw) -> tuple[datetime | None, bool]:
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError:
-        return None, False
+        return parse_date_time(text), False
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone.utc), True
     return parsed, False
@@ -510,8 +510,8 @@ def _chronological(rows: list) -> list:
 
 
 # The time series never materialises more than this many buckets. A single
-# schema-valid `created_at` in year 9999 (the validator checks no format, and
-# the report reads without validating) used to turn a green gate into an
+# `created_at` in year 9999 (a date-time the validator accepts, and the report
+# reads without validating anyway) used to turn a green gate into an
 # allocation of millions of day records; the unit grows with the span instead.
 MAX_BUCKETS = 400
 UNIT_NAME = {"day": "día", "week": "semana", "month": "mes", "year": "año", "sparse": "día"}
