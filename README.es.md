@@ -257,7 +257,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      - uses: NicolasRocchia/disensor@v0.18.0
+      - uses: NicolasRocchia/disensor@v0.19.0
 ```
 
 El gate valida las declaraciones que **el PR agrega**, aplica la política y publica el resultado como comentario (se actualiza en el lugar en cada push). Todo lo que decide sale de objetos de git en el rango `merge-base..head`, nunca del working tree: en un evento `pull_request` el checkout deja el merge commit sintético mientras `head.sha` apunta al head real, así que leer del disco clasificaría un árbol y validaría otro. Los cuatro `types` están a propósito: con `edited`, cambiar la base del PR vuelve a correr el gate, y sin él el check queda verde desde la base vieja. No lo filtres con `if:`: para un required check, un job salteado cuenta como aprobado.
@@ -680,7 +680,7 @@ que tiene que decir una declaración NUEVA.
 | `plan_followups`, `plan_origin` y `gap_reason: commitment_unanswered` | La declaración de diff del mismo pull request dice qué pasó con cada compromiso: confirmado, llevado a un hallazgo, o sin respuesta con su causa. G10 lo verifica contra los planes del pull request. La revisión del plan sigue siendo opcional: un pull request que no declara planes no tiene filas que escribir. |
 | `gap_reason: unobservable_before_release` y `reviewer_confinement` | Dos causas que caían en `other`: lo que solo la release publicada puede mostrar, y un confinamiento del revisor que se sostuvo y le impidió correr algo. |
 | Un gap de ejecución `other` dice cuál es (R15) | Una descripción de al menos 10 caracteres además de los blancos en el perfil completo, y su `description_hash` en el minimizado, que no admite texto. Prometido en el mensaje 2026Sep/0002 de public-agent-conformance@w3.org. |
-| `created_at` y `lead_acceptance.date` son fecha y hora RFC 3339 con su zona (R16) | El esquema siempre dijo `format: date-time`, que en JSON Schema 2020-12 es una anotación que nada verificaba: `"ayer"` validaba y el informe tenía que adivinar la fecha. El chequeo es aritmética sobre los dígitos, la misma en las dos implementaciones y sin un paquete opcional detrás; el segundo intercalar y el año 0000 se rechazan: ningún tipo de fecha representa el primero y el de Python no representa el segundo. R16 entró en v0.5 después de que la 0.18.0 empezara a emitirla, así que es la única regla que alcanza a declaraciones ya escritas: una declaración v0.5 con la fecha editada a mano y convertida en otra cosa deja de validar. `disensor new` siempre escribió el campo por su cuenta, y v0.2 a v0.4 no quedan alcanzadas. |
+| `created_at` y `lead_acceptance.date` son fecha y hora RFC 3339 con su zona (R16) | El esquema siempre dijo `format: date-time`, que en JSON Schema 2020-12 es una anotación que nada verificaba: `"ayer"` validaba y el informe tenía que adivinar la fecha. El chequeo es aritmética sobre los dígitos, la misma en las dos implementaciones y sin un paquete opcional detrás; el segundo intercalar y el año 0000 se rechazan: ningún tipo de fecha representa el primero y el de Python no representa el segundo. R16 entró en v0.5 con la 0.19.0, después de que la 0.18.0 empezara a emitirla, así que es la única regla que alcanza a declaraciones ya escritas: una declaración v0.5 con la fecha editada a mano y convertida en otra cosa deja de validar. `disensor new` siempre escribió el campo por su cuenta, y v0.2 a v0.4 no quedan alcanzadas. |
 
 **Cómo migrar**: nada, para lo que ya está escrito. `disensor new` emite v0.5,
 y `new --round` precarga desde la ronda el seguimiento de los planes.
@@ -713,7 +713,7 @@ El esquema del artefacto no cambia y las declaraciones ya versionadas siguen sie
 
 ## Estado
 
-v0.18.0, sobre **residue/v0.5**. Qué cambió en cada versión, de la más nueva a
+v0.19.0, sobre **residue/v0.5**. Qué cambió en cada versión, de la más nueva a
 la más vieja, está en
 [CHANGELOG.es.md](https://github.com/NicolasRocchia/disensor/blob/main/CHANGELOG.es.md).
 
