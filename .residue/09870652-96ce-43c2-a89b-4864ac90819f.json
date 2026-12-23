@@ -1,0 +1,97 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "09870652-96ce-43c2-a89b-4864ac90819f",
+    "created_at": "2026-12-23T16:14:33-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "d62562ce523b53cb9e47b516a75d158fc76c9db3",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "e94245013f6d0efd490a0b8eba20aaadcd3e2f6e"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-fable-5-2"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "unobservable_before_release",
+        "requires_human_attention": false,
+        "description": "Los README y los dos ejemplos de docs pasan a nombrar el tag v0.19.0 de la Action y disensor==0.19.0, que no existen hasta que se publique: el revisor lo declaró como lo único que no pudo ejecutar. Tampoco corrió en este evento lo que solo muestra la release: el build desde el commit del merge, el humo en un venv limpio y la publicación en PyPI por el tag van después del merge, como en las releases anteriores. El generador armó un build de prueba desde una copia exportada de d62562c (wheel y sdist de la 0.19.0) y twine check --strict pasó sobre los dos, pero no es el build que se publica."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": true,
+        "description": "Lo que el CHANGELOG afirma no quedó verificado frase por frase por el revisor: sus comandos muestran el diff, una búsqueda de las versiones, la suite y R16 en rules.py de la base. Las afirmaciones de que algo no cambió se apoyan en comprobaciones del generador: el prompt_hash de las tres consignas se comparó entre el disensor 0.18.0 de pip y este árbol y coincide; pack.py y tests/test_pack.py no tienen diff desde el tag v0.18.0; el diff de init.py desde el tag no toca el bloque del runbook ni su versión; el resultado de la ronda sigue en v7. La cifra de 79 a 96 vectores sale del índice de la suite v0.5 en el tag y en este árbol. La frase sobre Python 3.10 (una fracción que no tenga tres o seis dígitos quedaba como fecha ilegible) no se ejecutó en esta máquina, que corre 3.14: se apoya en el job de tests con 3.10 del PR #233. El aviso a quien usa la herramienta, que R16 alcanza a declaraciones v0.5 ya escritas, es la parte del CHANGELOG que conviene que lea una persona antes del tag."
+      },
+      {
+        "id": "r3",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "El revisor corrió la suite completa (1338 passed, 12 skipped, la misma cifra que el generador) y no corrió la conformidad ni los tests del plano de evidencia, que este diff no toca. Las 12 pruebas salteadas en Windows las cubren los jobs de Linux y macOS o son corridas con costo apagadas por variable de entorno. El confinamiento se verificó con git status limpio antes y después de la ronda, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 709
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:9c2ca0358b83b87b28aaa2e7e907035a7974a53fca4d041f7b79e777262cf5c0",
+      "report_hash": "sha256:c832e2609cc97abb7a6c68b03fe91ff5e18b625149319501daf202d64004f780",
+      "reviewer_seconds": 606,
+      "consent": {
+        "recorded": true,
+        "given_at": "2026-12-09T20:22:54Z",
+        "disensor_version": "0.18.0",
+        "stdin_terminal": true,
+        "stdout_terminal": true
+      }
+    }
+  }
+}
