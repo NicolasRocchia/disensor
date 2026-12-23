@@ -11,6 +11,51 @@ sentence ends with a full stop, and the references to README sections became
 links. The versions that paragraph did not describe (0.9.1, 0.6.5, 0.6.2,
 0.3.0 and 0.1.0) have no entry, and there was no 0.8.0.
 
+## 0.19.0 (2026-12-23)
+
+This version adds a rule to residue/v0.5 and fixes eight bugs in the gate,
+`branch`, the report, `init` and the evidence plane. The rule is R16:
+`event.created_at` and `lead_acceptance.date` have to be an RFC 3339 date-time
+with its zone ([#233](https://github.com/NicolasRocchia/disensor/pull/233), [#155](https://github.com/NicolasRocchia/disensor/issues/155)). The schema always said `format: date-time`,
+which in JSON Schema 2020-12 is an annotation nothing checked, and `"ayer"`
+validated. The check is arithmetic over the digits, the same in Python and in
+the TypeScript port, without the optional package the format checker of
+`jsonschema` depends on: ASCII digits, the `T` between the date and the time, a
+mandatory zone (`Z` or `±hh:mm`), and a date, a time and an offset that exist.
+It admits a lowercase `t` and `z`, a fraction of any length and `-00:00`; it
+refuses a leap second and year 0000, which RFC 3339 admits, because the readers
+of the field cannot represent them. The report reads every date R16 admits:
+before, a lowercase `z` was left as an illegible date, and on Python 3.10 so
+was a fraction that did not have three or six digits. The v0.5 conformance
+suite goes from 79 to 96 vectors, and the evidence plane applies R16. In the
+gate ([#229](https://github.com/NicolasRocchia/disensor/pull/229)): a backslash in a file name gives the same verdict on every
+system, and on Windows rewriting evidence under such a name no longer passes as
+an ordinary change ([#203](https://github.com/NicolasRocchia/disensor/issues/203)); a declaration is a `.json` directly under the
+evidence directory, so a subdirectory is no longer history that has to be read
+([#204](https://github.com/NicolasRocchia/disensor/issues/204)); and that `.json` has to be a regular file: a symlink or a gitlink
+named like a declaration no longer blocks every later pull request, nor is it
+counted as evidence in the `branch` panel or in the report ([#232](https://github.com/NicolasRocchia/disensor/pull/232), [#231](https://github.com/NicolasRocchia/disensor/issues/231)).
+`branch` judges a merge by every declaration it adds, even when all its paths
+are exempt ([#205](https://github.com/NicolasRocchia/disensor/issues/205)), and reads the history of an exempt merge that adds no
+declarations, as the gate does ([#230](https://github.com/NicolasRocchia/disensor/issues/230)). `init --upgrade --claude-global`
+upgrades the section and the skill of `~/.claude` instead of those of the
+repository ([#202](https://github.com/NicolasRocchia/disensor/issues/202)). The report and the pull request comment decide alike what
+a link is ([#206](https://github.com/NicolasRocchia/disensor/issues/206)). The ingestion of the evidence plane refuses with 400 a body
+that is not strict UTF-8 or that carries a BOM, because what was stored did not
+reproduce the hash of the receipt ([#201](https://github.com/NicolasRocchia/disensor/issues/201)). The quick start of the README opens
+with what the agent does ([#224](https://github.com/NicolasRocchia/disensor/pull/224)). What changes for those who use it: R16 is
+the one rule that reaches declarations already written, because it entered
+residue/v0.5 after 0.18.0 had started emitting it. A v0.5 declaration whose
+date does not meet the rule stops validating under 0.19.0. `disensor new` has
+always written `created_at` in that format, so the real case is a
+`lead_acceptance.date` written by hand as a bare day: it takes a time and a
+zone, as in `2026-07-15T19:00:00-03:00`. Declarations v0.2 to v0.4 are not
+reached. A `.json` in a subdirectory of the evidence is no longer read as a
+declaration. The schema stays at residue/v0.5 and the round result at
+`disensor/round-result/v7`. The `prompt_hash` of the three prompts did not
+change, the pack of the round is built as in 0.18.0, and the runbook block
+`init` writes did not change.
+
 ## 0.18.0 (2026-12-09)
 
 This version moves to residue/v0.5: the diff declaration of a pull request
