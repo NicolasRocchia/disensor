@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -218,6 +219,31 @@ def test_r16_does_not_reach_a_date_written_under_v04():
     viejo = load("example_2_diff_gate.json", "v0.4")
     viejo["event"]["created_at"] = "ayer"
     assert validate_artifact(viejo) == []
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("2026-07-15t21:40:00.123456789z", datetime(2026, 7, 15, 21, 40, 0, 123456, tzinfo=timezone.utc)),
+    ("2026-07-15T21:40:00.5z", datetime(2026, 7, 15, 21, 40, 0, 500000, tzinfo=timezone.utc)),
+    ("2026-07-15T18:40:00-03:00", datetime(2026, 7, 15, 21, 40, tzinfo=timezone.utc)),
+    ("2026-07-15T18:40:00-00:00", datetime(2026, 7, 15, 18, 40, tzinfo=timezone.utc)),
+    ("2028-02-29T23:59:59+05:30", datetime(2028, 2, 29, 18, 29, 59, tzinfo=timezone.utc)),
+])
+def test_the_report_reads_the_dates_r16_admits(value, expected):
+    """`fromisoformat` alone leaves some of them undated, and which ones depends on the Python."""
+    from disensor.report import parse_created
+    from disensor.rules import date_time_problem, parse_date_time
+
+    assert date_time_problem(value) is None
+    assert parse_date_time(value) == expected
+    when, naive = parse_created(value)
+    assert when == expected and not naive
+
+
+def test_the_report_still_calls_undated_what_r16_refuses():
+    from disensor.report import parse_created
+
+    assert parse_created("2026-02-30T10:00:00z") == (None, False)
+    assert parse_created("ayer") == (None, False)
 
 
 def test_new_writes_a_created_at_r16_admits(tmp_path):

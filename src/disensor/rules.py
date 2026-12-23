@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from importlib import resources
 
 from jsonschema import Draft202012Validator
@@ -356,6 +357,31 @@ def date_time_problem(value: str) -> str | None:
     if m.group(8) is not None and (int(m.group(9)) > 23 or int(m.group(10)) > 59):
         return "names a zone offset that does not exist"
     return None
+
+
+def parse_date_time(value: str) -> datetime | None:
+    """The instant a date-time that passes `date_time_problem` names.
+
+    For the readers: `datetime.fromisoformat` does not read everything the rule
+    admits (a lowercase `z`, a fraction that is not three or six digits before
+    Python 3.11), and a declaration the validator accepted is not one the report
+    gets to call undated. None for what the rule refuses and for year 0000,
+    which `datetime` cannot hold.
+    """
+    if date_time_problem(value) is not None:
+        return None
+    m = DATE_TIME_FORM.fullmatch(value)
+    year, month, day, hour, minute, second = (int(m.group(k)) for k in range(1, 7))
+    micro = int((m.group(7) or "")[:6].ljust(6, "0"))
+    offset = timedelta(0)
+    if m.group(8) is not None:
+        offset = timedelta(hours=int(m.group(9)), minutes=int(m.group(10)))
+        if m.group(8) == "-":
+            offset = -offset
+    try:
+        return datetime(year, month, day, hour, minute, second, micro, tzinfo=timezone(offset))
+    except ValueError:
+        return None
 
 
 def _date_time_errors(a: dict, error) -> None:

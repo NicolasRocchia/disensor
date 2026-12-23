@@ -44,7 +44,7 @@ from typing import Iterable
 
 from . import __version__, gitctx
 from .render import is_link
-from .rules import applies_from
+from .rules import applies_from, parse_date_time
 
 DEFAULT_DIRECTORY = ".residue"
 DEFAULT_OUT = "informe-residuo.html"
@@ -216,7 +216,7 @@ def parse_created(raw) -> tuple[datetime | None, bool]:
     try:
         parsed = datetime.fromisoformat(text)
     except ValueError:
-        return None, False
+        return parse_date_time(text), False
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=timezone.utc), True
     return parsed, False
