@@ -349,7 +349,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           fetch-depth: 0
-      - uses: NicolasRocchia/disensor@v0.18.0
+      - uses: NicolasRocchia/disensor@v0.19.0
 ```
 
 The gate validates the declarations **the PR adds**, applies the policy and
@@ -1023,7 +1023,7 @@ what a NEW declaration has to say.
 | `plan_followups`, `plan_origin` and `gap_reason: commitment_unanswered` | The diff declaration of the same pull request says what became of each commitment: confirmed, carried into a finding, or unanswered with its cause. G10 checks it against the plans of the pull request. Reviewing the plan stays optional: a pull request that declares no plan has no rows to write. |
 | `gap_reason: unobservable_before_release` and `reviewer_confinement` | Two causes that used to fall into `other`: what only the published release can show, and a reviewer confinement that held and kept something from running. |
 | An `other` execution gap says which one it is (R15) | A description of at least 10 characters besides whitespace in the full profile, and its `description_hash` in the minimized one, which admits no text. Promised in message 2026Sep/0002 of public-agent-conformance@w3.org. |
-| `created_at` and `lead_acceptance.date` are RFC 3339 date-times with their zone (R16) | The schema always said `format: date-time`, which in JSON Schema 2020-12 is an annotation nothing checked: `"ayer"` validated and the report had to guess the date. The check is arithmetic over the digits, the same in both implementations and with no optional package behind it; a leap second and year 0000 are refused: no date type holds the first and the one of Python does not hold the second. R16 entered v0.5 after 0.18.0 had started emitting it, so it is the one rule that reaches declarations already written: a v0.5 declaration whose date was edited by hand into something else stops validating. `disensor new` has always written the field itself, and v0.2 to v0.4 are not reached. |
+| `created_at` and `lead_acceptance.date` are RFC 3339 date-times with their zone (R16) | The schema always said `format: date-time`, which in JSON Schema 2020-12 is an annotation nothing checked: `"ayer"` validated and the report had to guess the date. The check is arithmetic over the digits, the same in both implementations and with no optional package behind it; a leap second and year 0000 are refused: no date type holds the first and the one of Python does not hold the second. R16 entered v0.5 in 0.19.0, after 0.18.0 had started emitting it, so it is the one rule that reaches declarations already written: a v0.5 declaration whose date was edited by hand into something else stops validating. `disensor new` has always written the field itself, and v0.2 to v0.4 are not reached. |
 
 **How to migrate**: nothing, for what is already written. `disensor new` emits
 v0.5, and `new --round` preloads the follow-up of the plans from the round.
@@ -1064,7 +1064,7 @@ it says.
 
 ## Status
 
-v0.18.0, on **residue/v0.5**. What each version changed is in
+v0.19.0, on **residue/v0.5**. What each version changed is in
 [CHANGELOG.md](https://github.com/NicolasRocchia/disensor/blob/main/CHANGELOG.md),
 newest first.
 
