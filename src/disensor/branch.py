@@ -249,7 +249,7 @@ def _historical_ids(rev: str, evidence_root: str, repo: Path, blobs: dict[str, s
     """
     ids: set[str] = set()
     unreadable: list[str] = []
-    for blob, name in gate.historical_evidence(rev, evidence_root, repo):
+    for blob, name in gate.evidence_files(rev, evidence_root, repo):
         ids.add(gate.event_key(PurePosixPath(name).stem))
         if blob not in blobs:
             try:
@@ -276,13 +276,9 @@ def _valid_declarations(tip: str, evidence_root: str, repo: Path) -> tuple[list[
     check the gate applies, opens the period or counts as evidence here. The
     number of files left out travels to the panel.
     """
-    depth = len(PurePosixPath(evidence_root).parts) + 1
     valid: list[tuple[str, dict]] = []
     invalid = 0
-    for path in gitctx.list_tree(tip, evidence_root, repo):
-        pure = PurePosixPath(path)
-        if not path.endswith(".json") or len(pure.parts) != depth:
-            continue
+    for _oid, path in gate.evidence_files(tip, evidence_root, repo):
         try:
             raw = json.loads(gitctx.show_text(tip, path, repo))
         except (gitctx.GitError, UnicodeDecodeError, ValueError):
@@ -291,7 +287,7 @@ def _valid_declarations(tip: str, evidence_root: str, repo: Path) -> tuple[list[
         if not isinstance(raw, dict) or validate_artifact(raw):
             invalid += 1
             continue
-        valid.append((pure.name, raw))
+        valid.append((PurePosixPath(path).name, raw))
     return valid, invalid
 
 

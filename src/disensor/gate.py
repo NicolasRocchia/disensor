@@ -445,14 +445,18 @@ def is_immediate_json(path: str, evidence_root: str) -> bool:
 REGULAR_FILE_MODES = ("100644", "100755")
 
 
-def historical_evidence(rev: str, evidence_root: str, repo_dir: Path) -> list[tuple[str, str]]:
-    """(oid, path) of the files at `rev` whose event ids count as taken.
+def evidence_files(rev: str, evidence_root: str, repo_dir: Path) -> list[tuple[str, str]]:
+    """(oid, path) of the files at `rev` that can be declarations.
 
     Place and kind, as `classify_changes` reads what a PR adds: an immediate
-    `.json` that is a regular file. A symlink or a gitlink under such a name
-    entered as an ordinary change and holds a path or a commit, never JSON.
-    Read as history it failed every later PR, and no PR could take it out,
-    because removing what is under the evidence directory is a mutation.
+    `.json` that is a regular file. Every reader of the evidence at a
+    revision goes through here, the ids the gate takes as used, the panel and
+    the report. A symlink or a gitlink under such a name entered as an
+    ordinary change. Read as history it failed every later PR, and no PR
+    could take it out, because removing what is under the evidence directory
+    is a mutation; and git hands over the blob of a symlink like any other,
+    so one whose target text is a declaration would be shown as evidence the
+    gate never admitted.
     """
     return [(oid, path) for mode, oid, path in gitctx.tree_files(rev, evidence_root, repo_dir)
             if mode in REGULAR_FILE_MODES and is_immediate_json(path, evidence_root)]
@@ -1161,7 +1165,7 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
     # after this branch was created is just as taken, and reading only the merge
     # base would let an old branch reuse it.
     historical: set[str] = set()
-    for _oid, p in historical_evidence(base_oid, evidence_root, repo_dir):
+    for _oid, p in evidence_files(base_oid, evidence_root, repo_dir):
         historical.add(event_key(PurePosixPath(p).stem))
         try:
             past = json.loads(gitctx.show_text(base_oid, p, repo_dir))

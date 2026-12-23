@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from disensor.branch import Coverage, branch_coverage
-from disensor.report import branch_of_directory, build_html, read_directory, Source
+from disensor.report import branch_of_directory, build_html, read_directory, read_tree, Source
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "spec" / "examples"
 DIFF = json.loads((EXAMPLES / "example_2_diff_gate.json").read_text(encoding="utf-8"))  # created 2026-07-15
@@ -344,6 +344,36 @@ def test_a_symlink_named_like_a_declaration_is_not_a_record_the_walk_has_to_read
     c = coverage_of(repo)
     assert c.error is None
     assert (c.merges, c.covered, c.uncovered) == (2, 2, [])
+
+
+def symlink_holding_a_declaration(repo: Repo) -> str:
+    """Commits on main a symlink under the evidence whose blob is a valid declaration. Returns its path."""
+    path = repo.artifact(repo.git("rev-parse", "main"), name="linked")
+    blob = repo.git("hash-object", "-w", "--", path)
+    (repo.path / path).unlink()
+    repo.git("update-index", "--add", "--cacheinfo", f"120000,{blob},{path}")
+    repo.git("commit", "-q", "-m", "a symlink whose target text is a declaration", date=AFTER)
+    assert repo.git("ls-tree", "main", "--", path).split()[0] == "120000"
+    return path
+
+
+def test_a_symlink_holding_a_declaration_is_evidence_for_neither_the_panel_nor_the_report(repo):
+    """Git entrega el blob de un symlink como cualquier otro, y el texto de su
+    destino puede ser una declaracion valida. El gate no lo admite como
+    evidencia, asi que ni el panel lo cuenta ni el informe lo muestra."""
+    repo.branch_merge("covered", "merge with a declaration", files={"src/b.py": "b"}, declare="full")
+    symlink_holding_a_declaration(repo)
+    c = coverage_of(repo)
+    assert c.error is None
+    assert (c.declarations, c.invalid) == (1, 0)
+    declarations, unreadable = read_tree(repo.git("rev-parse", "main"), ".residue", repo.path)
+    assert len(declarations) == 1 and unreadable == []
+
+
+def test_a_symlink_holding_a_declaration_is_no_declaration_at_the_tip(repo):
+    symlink_holding_a_declaration(repo)
+    c = coverage_of(repo)
+    assert c.error is not None and "no valid declaration at the tip" in c.error
 
 
 def test_an_event_id_recorded_on_the_target_after_the_branch_was_created_is_taken(repo):
