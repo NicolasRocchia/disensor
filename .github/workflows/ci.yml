@@ -22,6 +22,10 @@ jobs:
           python -m pip install --disable-pip-version-check --require-hashes
           --no-deps --only-binary :all: -r requirements-lint.txt
       - run: ruff check .
+      # Dos veces porque hay ramas de Windows y de Unix, y mypy solo mira las
+      # de la plataforma que se le nombra. macOS toma las mismas que Linux.
+      - run: mypy --platform linux
+      - run: mypy --platform win32
 
   # La Action del arbol del PR, instalada desde su lock en los tres sistemas y
   # en los dos extremos de Python que el lock cubre. Su token solo lee, asi que

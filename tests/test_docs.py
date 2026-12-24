@@ -466,6 +466,26 @@ def test_nothing_reaches_pypi_without_the_suite():
     assert "    uses: ./.github/workflows/suite.yml" in jobs_de("ci.yml")["suite"]
 
 
+def test_ci_lints_and_types_with_the_versions_of_a_hashed_lock():
+    """Sin versión fijada, una regla nueva de ruff o de mypy pone en rojo un PR ajeno."""
+    lint = jobs_de("ci.yml")["lint"]
+    (instalacion,) = [p for p in pasos_run(lint) if "pip install" in p]
+    assert instalacion.endswith("-r requirements-lint.txt")
+    for opcion in ("--require-hashes", "--no-deps", "--only-binary :all:"):
+        assert opcion in instalacion, f"lint instala sin {opcion}"
+    for paso in ("ruff check .", "mypy --platform linux", "mypy --platform win32"):
+        assert f"- run: {paso}\n" in lint + "\n", f"ci.yml no corre {paso}"
+    assert "continue-on-error" not in lint
+
+    lock = (ROOT / "requirements-lint.txt").read_text(encoding="utf-8")
+    assert (
+        "uv pip compile requirements-lint.in --universal --generate-hashes "
+        "--python-version 3.12 -o requirements-lint.txt"
+    ) in lock
+    for herramienta in ("ruff", "mypy"):
+        assert re.search(rf"^{herramienta}==\S+ \\$", lock, re.M), f"{herramienta} no está fijado"
+
+
 def run_scripts(texto: str) -> list[list[str]]:
     scripts, actual = [], None
     for linea in texto.splitlines():

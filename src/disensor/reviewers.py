@@ -285,7 +285,7 @@ def effective_material(entry: dict) -> str:
     would hand a chat model a package that only names the range (#152).
     Anything else is `inline` unless its owner registered it otherwise.
     """
-    receta = CATALOG.get(entry.get("id")) if entry.get("source") == "catalog" else None
+    receta = CATALOG.get(entry.get("id", "")) if entry.get("source") == "catalog" else None
     if receta:
         return receta.get("material", "inline")
     return "agentic" if entry.get("material") == "agentic" else "inline"
@@ -299,15 +299,15 @@ def effective_egress(entry: dict) -> str:
     as `local` before #120 would keep receiving material with no consent.
     `local` on any other entry is its owner's claim.
     """
-    receta = CATALOG.get(entry.get("id")) if entry.get("source") == "catalog" else None
+    receta = CATALOG.get(entry.get("id", "")) if entry.get("source") == "catalog" else None
     if receta:
         return receta["egress"]
-    return entry.get("egress") if entry.get("egress") in ("local", "cloud") else "unknown"
+    return entry["egress"] if entry.get("egress") in ("local", "cloud") else "unknown"
 
 
 def effective_provider(entry: dict) -> str:
     """Who receives the material, named by the current recipe for a catalogued entry."""
-    receta = CATALOG.get(entry.get("id")) if entry.get("source") == "catalog" else None
+    receta = CATALOG.get(entry.get("id", "")) if entry.get("source") == "catalog" else None
     return (receta.get("provider") if receta else entry.get("provider")) or ""
 
 
@@ -327,7 +327,7 @@ def inline_limit_required(entry: dict) -> bool:
     cannot see the cut. A default here would claim to know a window it does
     not (#152).
     """
-    receta = CATALOG.get(entry.get("id")) if entry.get("source") == "catalog" else None
+    receta = CATALOG.get(entry.get("id", "")) if entry.get("source") == "catalog" else None
     if receta:
         return bool(receta.get("inline_limit_required"))
     return True
@@ -483,8 +483,9 @@ def build_entry(
         "provider": receta.get("provider", "") if receta else provider,
         "source": "catalog" if receta else "assistant",
     }
-    if stdin or (receta and receta.get("stdin")):
-        entry["stdin"] = stdin or receta["stdin"]
+    entrada = stdin or (receta.get("stdin") if receta else None)
+    if entrada:
+        entry["stdin"] = entrada
     if receta and receta.get("isolation"):
         entry["isolation"] = receta["isolation"]
     if a_mano:
@@ -546,7 +547,7 @@ def _terminal(stream) -> bool:
     try:
         if stream is None or not stream.isatty():
             return False
-        if os.name != "nt":
+        if sys.platform != "win32":
             return True
         import ctypes
         import msvcrt
@@ -784,7 +785,7 @@ def _add(args) -> int:
 
     receta = CATALOG.get(args.id)
     del_catalogo = receta is not None and not args.command
-    if del_catalogo:
+    if receta is not None and del_catalogo:
         entry = build_entry(
             args.id, receta["family"], args.model or receta["model"],
             receta["command"], from_catalog=True,

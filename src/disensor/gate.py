@@ -52,6 +52,7 @@ import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from . import gitctx
 from .commitments import commitments_of
@@ -61,7 +62,7 @@ from .report import after_gate
 from .rules import CURRENT, validate_artifact
 from .scope import DEFAULT_SCOPE, ScopeError, accepts_for, floor_patterns, validate_scope
 
-DEFAULT_CONFIG = {
+DEFAULT_CONFIG: dict[str, Any] = {
     "criticality_level": "B",
     "level_A_enabled": False,
     "gate": {
@@ -242,6 +243,7 @@ def validate_config_shape(config: dict, where: str) -> None:
     # `level_A_enabled: "false"` is truthy, so an invalid configuration would
     # switch governance on instead of failing closed, and a string in
     # `level_A_accepted_confinement` turns the `in` check into a substring search.
+    kind: type
     for key, kind, kind_name in (
         ("level_A_enabled", bool, "a boolean"),
     ):

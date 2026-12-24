@@ -239,7 +239,7 @@ class Lock:
 
 
 def _lock_now(fd: int) -> None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         import msvcrt
 
         msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
@@ -250,7 +250,7 @@ def _lock_now(fd: int) -> None:
 
 
 def _unlock_now(fd: int) -> None:
-    if os.name == "nt":
+    if sys.platform == "win32":
         import msvcrt
 
         try:
@@ -532,14 +532,14 @@ def check_ancestors(cwd: Path) -> None:
 
 def _known_folder(guid: str) -> Path | None:
     """`SHGetKnownFolderPath`, which is how the CLI resolves the profile and ProgramData."""
-    if os.name != "nt":
+    if sys.platform != "win32":
         return None
     try:
         import uuid
 
         rfid = ctypes.create_string_buffer(uuid.UUID(guid).bytes_le, 16)
         salida = ctypes.c_wchar_p()
-        shell32 = ctypes.windll.shell32  # type: ignore[attr-defined]
+        shell32 = ctypes.windll.shell32
         shell32.SHGetKnownFolderPath.argtypes = [
             ctypes.c_char_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_wchar_p),
         ]
@@ -548,7 +548,7 @@ def _known_folder(guid: str) -> Path | None:
         try:
             return Path(salida.value) if salida.value else None
         finally:
-            ctypes.windll.ole32.CoTaskMemFree(salida)  # type: ignore[attr-defined]
+            ctypes.windll.ole32.CoTaskMemFree(salida)
     except (AttributeError, OSError, ValueError):
         return None
 
@@ -560,7 +560,7 @@ def profile_dir() -> Path:
     (measured: overriding both does not move it). On Unix it is `$HOME`, and
     the password database when that is unset.
     """
-    if os.name == "nt":
+    if sys.platform == "win32":
         conocido = _known_folder(_FOLDERID_PROFILE)
         if conocido is not None:
             return conocido
@@ -947,7 +947,7 @@ def prepare(
         login_status(programa, env, privado)
         version = cli_version(programa, env, privado)
         completo = list(argv)
-        observado = {
+        observado: dict[str, object] = {
             "isolation": POLICY,
             "codex_home": str(home),
             "cli_version": version,
