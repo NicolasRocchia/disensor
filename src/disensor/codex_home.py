@@ -219,14 +219,14 @@ class Lock:
                 _lock_now(fd)
                 self._fd = fd
                 return self
-            except OSError:
+            except OSError as exc:
                 if time.monotonic() >= limite:
                     os.close(fd)
                     raise Refused(
                         "context_unverified",
                         f"the isolated home is busy: another disensor process holds {self.path} "
                         f"(waited {int(self.timeout)}s)",
-                    )
+                    ) from exc
                 time.sleep(0.2)
 
     def __exit__(self, *exc) -> None:

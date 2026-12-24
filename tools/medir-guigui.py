@@ -27,7 +27,12 @@ The point of the script is that the number changes with the scope, and the
 scope is not set by the corpus: it is set by whoever counts. That is why it
 prints all three and not one.
 """
-import glob, itertools, json, os, subprocess, sys
+import glob
+import itertools
+import json
+import os
+import subprocess
+import sys
 
 RAIZ = sys.argv[1] if len(sys.argv) > 1 else "."
 IDENT = ("nonce", "trace_id", "tool_call_id")

@@ -799,7 +799,7 @@ def test_documented_counts_match_what_they_count():
             "quedo sin vigilar; mas de una, que la afirmacion se duplico."
         )
         valores = hits[0] if isinstance(hits[0], tuple) else (hits[0],)
-        for valor, clave in zip(valores, claves):
+        for valor, clave in zip(valores, claves, strict=True):
             assert int(valor) == real[clave], (
                 f"{archivo}: la prosa dice {valor} donde {clave} cuenta {real[clave]}. "
                 "La cifra envejecio: actualizar la prosa (y el desglose si lo lleva)."
@@ -1024,7 +1024,7 @@ def test_the_published_cost_matches_the_corpus_up_to_its_date():
         real = costo_observado(fecha)
         claves = ("revisor_n", "revisor_min", "revisor_max", "revisor_mediana",
                   "ciclo_n", "ciclo_min", "ciclo_max", "ciclo_mediana")
-        for valor, clave in zip(valores, claves):
+        for valor, clave in zip(valores, claves, strict=True):
             # Enteros salvo las medianas, que se comparan como numero: "662,5"
             # en castellano y "662.5" en ingles son el mismo valor.
             assert float(valor.replace(",", ".")) == float(real[clave]), (

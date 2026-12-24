@@ -9,6 +9,20 @@ jobs:
   suite:
     uses: ./.github/workflows/suite.yml
 
+  # Las versiones salen del lock: una regla nueva de ruff o de mypy entra con el
+  # PR que sube el lock, y no rompe uno que no tiene nada que ver.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: >-
+          python -m pip install --disable-pip-version-check --require-hashes
+          --no-deps --only-binary :all: -r requirements-lint.txt
+      - run: ruff check .
+
   # La Action del arbol del PR, instalada desde su lock en los tres sistemas y
   # en los dos extremos de Python que el lock cubre. Su token solo lee, asi que
   # no comenta, y su veredicto no vale: lo computa el codigo que se esta
