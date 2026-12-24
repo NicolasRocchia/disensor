@@ -4,50 +4,10 @@ on:
     branches: [main]
   pull_request:
 jobs:
-  tests:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # pyproject declara requires-python >=3.10, así que se prueban los
-        # extremos de lo que se promete soportar y no solo el del que desarrolla.
-        os: [ubuntu-latest]
-        python-version: ['3.10', '3.12']
-        include:
-          - os: windows-latest
-            python-version: '3.12'
-          - os: macos-latest
-            python-version: '3.12'
-    steps:
-      # Git for Windows trae core.autocrlf=true: el checkout dejaría los schemas
-      # en CRLF y dejarían de coincidir con su hash en spec/frozen.sha256.
-      - if: runner.os == 'Windows'
-        run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          # Historia completa: la suite verifica que el SHA pineado del
-          # auto-gate sea un objeto commit, y en un clon superficial ese
-          # ancestro de main directamente no existe en el object store.
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: ${{ matrix.python-version }}
-      - run: python -m pip install -e ".[test]"
-      - run: pytest -q -n auto
-  conformidad-ts:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: plano-evidencia
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
-        with:
-          node-version: '22'
-      - run: npm ci
-      - run: npm run conformidad
-      - run: npm test
-      - run: npm run typecheck
+  # Los tests viven en su propio workflow porque release.yml corre los mismos
+  # antes de publicar: con dos copias, una de las dos queda vieja.
+  suite:
+    uses: ./.github/workflows/suite.yml
 
   # La Action del arbol del PR, instalada desde su lock en los tres sistemas y
   # en los dos extremos de Python que el lock cubre. Su token solo lee, asi que

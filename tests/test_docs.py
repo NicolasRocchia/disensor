@@ -214,6 +214,7 @@ def test_every_action_this_repository_runs_is_pinned_to_a_commit():
         ROOT / ".github" / "workflows" / "ci.yml",
         ROOT / ".github" / "workflows" / "disensor.yml",
         ROOT / ".github" / "workflows" / "release.yml",
+        ROOT / ".github" / "workflows" / "suite.yml",
     ]
     for archivo in archivos:
         lineas = [l for l in archivo.read_text(encoding="utf-8").splitlines() if linea_uses.match(l)]
@@ -424,6 +425,45 @@ def test_the_release_builds_from_a_hashed_lock():
         assert requerido.specifier.contains(fijados[requerido.name]), (
             f"{requerido.name}=={fijados[requerido.name]} no cumple {requerido}"
         )
+
+
+def jobs_de(nombre: str) -> dict[str, str]:
+    """Cada job de un workflow, por nombre, con sus líneas sin comentarios."""
+    texto = (ROOT / ".github" / "workflows" / nombre).read_text(encoding="utf-8")
+    cuerpo = "\n".join(
+        linea for linea in texto.split("\njobs:\n", 1)[1].splitlines() if not linea.lstrip().startswith("#")
+    )
+    partes = re.split(r"^  ([\w-]+):\n", cuerpo, flags=re.M)
+    return dict(zip(partes[1::2], partes[2::2], strict=True))
+
+
+def test_nothing_reaches_pypi_without_the_suite():
+    """release.yml publicaba sin correr un solo test.
+
+    La cadena es commit, suite, construir, publicar: un job cuyo `needs` falló
+    se saltea, salvo que un `if` diga otra cosa. Y lo que se construye tiene
+    que ser el commit que se probó, no lo que diga el tag un rato después.
+    """
+    release = jobs_de("release.yml")
+    assert set(release) == {"commit", "suite", "construir", "publicar"}
+    assert "    needs: commit\n    uses: ./.github/workflows/suite.yml\n" in release["suite"]
+    assert "    needs: [commit, suite]\n" in release["construir"]
+    assert "    needs: construir\n" in release["publicar"]
+    for nombre, job in release.items():
+        assert not re.search(r"^\s*(?:-\s*)?(?:if|continue-on-error):", job, re.M), (
+            f"{nombre} puede seguir aunque la suite haya fallado"
+        )
+        if nombre in ("suite", "construir"):
+            assert "ref: ${{ needs.commit.outputs.sha }}\n" in job, f"{nombre} no usa el commit resuelto"
+
+    suite = jobs_de("suite.yml")
+    assert set(suite) == {"tests", "conformidad-ts"}
+    assert "- run: pytest -q -n auto" in suite["tests"]
+    assert "- run: npm test" in suite["conformidad-ts"]
+    for nombre, job in suite.items():
+        assert "ref: ${{ inputs.ref }}\n" in job, f"{nombre} no prueba el commit que le pasan"
+        assert "continue-on-error" not in job, f"{nombre} puede fallar sin frenar el release"
+    assert "    uses: ./.github/workflows/suite.yml" in jobs_de("ci.yml")["suite"]
 
 
 def run_scripts(texto: str) -> list[list[str]]:
