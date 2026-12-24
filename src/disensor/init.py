@@ -307,8 +307,11 @@ def _pull_request_types(texto: str) -> set[str] | None:
         valor = m.group(1).strip()
         if valor.startswith("[") and valor.endswith("]"):
             items = valor[1:-1].split(",")
-        elif not valor and all(re.fullmatch(r"\s*-\s*.*", l) for l in campo[1:]):
-            items = [re.fullmatch(r"\s*-\s*(.*)", l).group(1) for l in campo[1:]]
+        elif not valor:
+            entradas = [re.fullmatch(r"\s*-\s*(.*)", l) for l in campo[1:]]
+            items = [e.group(1) for e in entradas if e]
+            if len(items) != len(entradas):
+                return None
         else:
             return None
         return {item.strip().strip("'\"") for item in items if item.strip()}

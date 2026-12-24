@@ -977,7 +977,7 @@ def test_a_crash_is_no_verdict_rather_than_a_red_one(repo, monkeypatch, capsys):
     def explota(*args, **kwargs):
         raise RuntimeError("explota a mitad del gate")
 
-    monkeypatch.setattr(gate_module, "classify_requirement", explota)
+    monkeypatch.setattr(gate_module, "assess_followups", explota)
     monkeypatch.chdir(repo.path)
     args = build_parser().parse_args(["gate", "--no-comment", "--base", base, "--head", head])
     assert args.func(args) == UNDECIDABLE

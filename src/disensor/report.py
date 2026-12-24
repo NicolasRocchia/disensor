@@ -670,7 +670,7 @@ def aggregate(declarations: list[dict], unreadable: list[Unreadable]) -> Model:
     )
 
     # Summed as declared, bucket by bucket; nothing is recounted from the list.
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for d in declarations:
         c = d["counts"]
         counts["total"] += _int(c.get("total_findings"))
@@ -1862,7 +1862,7 @@ def write_html(out: Path, page: str) -> None:
     modo = report_mode(out)
     fd, tmp = tempfile.mkstemp(prefix=f".{out.name}.", suffix=".tmp", dir=out.parent)
     try:
-        if os.name != "nt":
+        if sys.platform != "win32":
             os.fchmod(fd, modo)
         with os.fdopen(fd, "wb") as f:
             f.write(data)

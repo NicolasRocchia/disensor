@@ -21,12 +21,37 @@ permissions:
   contents: read
 
 jobs:
-  construir:
+  # Un tag se puede mover entre un job y otro. Se resuelve una sola vez, y lo
+  # que se prueba y lo que se construye es el mismo commit.
+  commit:
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.resolver.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
+      - id: resolver
+        run: |
+          sha=$(git rev-parse HEAD)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  # Si la suite falla, construir se saltea y publicar tambien: nada llega a
+  # PyPI. No corre lint ni tipos, que son de ci.yml: un backfill de un tag
+  # viejo no los cumpliria, y no dicen nada de si el paquete anda.
+  suite:
+    needs: commit
+    uses: ./.github/workflows/suite.yml
+    with:
+      ref: ${{ needs.commit.outputs.sha }}
+
+  construir:
+    needs: [commit, suite]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: ${{ needs.commit.outputs.sha }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: '3.12'

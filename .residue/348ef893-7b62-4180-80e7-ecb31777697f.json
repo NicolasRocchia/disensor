@@ -1,0 +1,119 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "348ef893-7b62-4180-80e7-ecb31777697f",
+    "created_at": "2026-12-24T00:27:08-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "10310acf4960385968e34676f28e22208a60f312",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "4c3be141790a696959cd5fe8b5170355ddfda3a4"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-opus-5-6"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-5.6-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [
+    {
+      "id": "h1",
+      "origin": "r1",
+      "severity": "minor",
+      "title": "El backfill de v0.16.0 y v0.17.0 no pasa la suite nueva",
+      "description": "El revisor lo dejó como hipótesis sin verificar, no como hallazgo: en un workflow_dispatch, release.yml toma suite.yml del commit desde el que se lanza y del tag pedido solo el árbol, así que una suite posterior puede pedir algo que el tag no trae. El generador encontró después el caso concreto: suite.yml corre pytest -q -n auto, y el extra test de v0.16.0 y v0.17.0 es solo pytest>=8, sin pytest-xdist. El backfill de esos dos tags fallaría en la suite y no publicaría nada.",
+      "location": ".github/workflows/release.yml:39",
+      "final_state": "owner_decision",
+      "verification": {
+        "against": "repository",
+        "detail": "Confirmado leyendo pyproject.toml y ci.yml en cada tag, no corriendo el workflow. v0.18.0 y v0.19.0 traen pytest-xdist. De v0.15.0 para atrás el backfill ya no andaba antes de este cambio, porque esos tags no traen el requirements-release.txt que release.yml instala."
+      },
+      "risk_record": "El dueño aceptó el 2026-12-24 que v0.16.0 y v0.17.0 no se puedan republicar a mano con release.yml. Las dos versiones ya están publicadas en PyPI, y la falla ocurre antes de construir, así que no publica nada equivocado."
+    }
+  ],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "unobservable_before_release",
+        "requires_human_attention": true,
+        "description": "release.yml no se ejecutó con este cambio: solo corre con un tag o a mano, y publica. La cadena commit, suite, construir y publicar, con la identidad OIDC frente a PyPI, corre por primera vez en el próximo tag de versión. El revisor tampoco pudo ejecutar los workflows de GitHub ni la publicación."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "El revisor no pudo correr ruff ni mypy, que no están instalados en la máquina de la ronda. Los corrió el job lint del CI del PR, en verde sobre el commit revisado."
+      },
+      {
+        "id": "r3",
+        "class": "execution_gap",
+        "gap_reason": "reviewer_confinement",
+        "requires_human_attention": false,
+        "description": "El revisor no corrió la suite de Node, porque npm ci escribe node_modules dentro del checkout. La corrió el job suite / conformidad-ts del CI del PR, en verde sobre el commit revisado."
+      },
+      {
+        "id": "r4",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "El revisor corrió la suite de Python en serie en Windows, 1340 passed y 12 skipped, porque su entorno no tiene pytest-xdist: la invocación con -n auto no la ejecutó. El generador informa en el PR la suite completa solo en Linux, 1340 passed y 12 skipped en Python 3.13. Windows y macOS con -n auto corrieron en el CI del PR, con los jobs de suite en verde. Las pruebas salteadas no corrieron en esas dos corridas. El confinamiento se verificó con git status limpio, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 1,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 1
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 643
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:cbcc92baa4a300e9f743583ee10ec711fdcefb5e8b56fb3c122c8ee18bb436c1",
+      "report_hash": "sha256:d1f3b90b60b2434624c1e7812faedcba545724bdfba7b931846af767c19d49c1",
+      "reviewer_seconds": 506,
+      "consent": {
+        "recorded": true,
+        "given_at": "2026-12-09T20:22:54Z",
+        "disensor_version": "0.18.0",
+        "stdin_terminal": true,
+        "stdout_terminal": true
+      }
+    }
+  }
+}

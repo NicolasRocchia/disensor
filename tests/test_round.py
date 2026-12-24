@@ -412,7 +412,6 @@ def test_hardening_is_derived_from_the_catalog_not_read_from_the_file():
     """El registro es un JSON editable a mano: un `verified` escrito ahi
     convertiria una afirmacion sobre una prueba hostil en un campo que
     cualquiera se pone."""
-    from disensor.reviewers import CATALOG
     from disensor.round import effective_hardening
 
     assert effective_hardening(entrada_catalogada("codex")) == "verified"
@@ -524,7 +523,7 @@ def test_the_round_shows_how_the_consent_it_uses_was_given(
     registro = _registro_consentido(repo, tmp_path, monkeypatch, entry, procedencia)
     assert correr(repo, registro, monkeypatch, tmp_path) == OK
     err = capsys.readouterr().err
-    assert f"consent for nube to receive the material of" in err
+    assert "consent for nube to receive the material of" in err
     assert f"given 2026-10-15T12:00:00Z {texto} (disensor 0.15.0)" in err
     [intento] = json.loads((tmp_path / "resultado.json").read_text(encoding="utf-8"))["observed"]["attempts"]
     assert intento["consent"] == {"recorded": True, **procedencia}
