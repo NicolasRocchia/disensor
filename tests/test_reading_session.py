@@ -150,7 +150,7 @@ def test_a_history_over_the_limit_is_left_to_git(history, monkeypatch, spawned):
     assert spawned["merge-base"] == 2
 
 
-def three_merges(repo):
+def three_merges(repo):  # noqa: F811
     repo.write(".residue/.gitkeep", "")
     repo.commit("evidence directory")
     repo.branch_merge("uno", "Merge uno", files={"src/a.py": "a"}, declare="full")

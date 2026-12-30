@@ -204,7 +204,7 @@ def stale_model_entry(entry: dict) -> str | None:
     # igual que una receta y no le debe nada a su forma.
     if entry.get("source") != "catalog":
         return None
-    receta = CATALOG.get(entry.get("id"))
+    receta = CATALOG.get(entry.get("id", ""))
     if not receta or "{model}" not in list(receta.get("command", [])):
         return None
     if "{model}" in list(entry.get("command", [])):
@@ -230,7 +230,7 @@ def stale_recipe_entry(entry: dict) -> str | None:
     """
     if entry.get("source") != "catalog":
         return None
-    receta = CATALOG.get(entry.get("id"))
+    receta = CATALOG.get(entry.get("id", ""))
     if not receta:
         return None
     modelo = " --model <the model your account runs>" if "{model}" in receta["command"] else ""
@@ -261,7 +261,7 @@ def effective_hardening(entry: dict) -> str:
     command drifted from that recipe, or that never came from it, has not been
     tested no matter what the JSON says.
     """
-    receta = CATALOG.get(entry.get("id"))
+    receta = CATALOG.get(entry.get("id", ""))
     if not receta or receta.get("hardening") != "verified":
         return "unverified"
     # Coincidir el argv no alcanza. La prueba hostil se corrio contra una
@@ -426,10 +426,12 @@ def argv_refusal(
                 ),
             }
     if arg_max is None:
-        try:
-            arg_max = os.sysconf("SC_ARG_MAX")
-        except (AttributeError, ValueError, OSError):
-            arg_max = -1
+        arg_max = -1
+        if sys.platform != "win32":  # ahi no hay sysconf
+            try:
+                arg_max = os.sysconf("SC_ARG_MAX")
+            except (AttributeError, ValueError, OSError):
+                pass
     if arg_max <= 0:
         return None
     entorno = os.environ if env is None else env
@@ -750,6 +752,7 @@ def _place_report(report: Path, pedido: Path | None, repo: Path, gate: str) -> P
             f"the report could not be copied out of the round ({exc.strerror or exc}). "
             f"{_paid_for(report)}"
         ) from exc
+    motivo: str | None
     if _inside(pedido, repo):
         motivo = "it resolves inside the repository under review now"
     else:
@@ -1016,6 +1019,7 @@ def _round(args, repo: Path) -> int:
     if args.gate != "diff":
         variantes = {"inline": (canonical, hashes, ())}
     elif todos_inline or any(effective_material(e) == "inline" for e, _ in chain):
+        assert vista is not None  # un gate de diff siempre la tiene
         diff = gitctx.diff_bytes(merge_base, head, repo, ignore_attributes=vista.ignore_attributes)
         texto, escapado = render_diff(diff)
         con_diff = canonical_pack_text(
@@ -1123,6 +1127,7 @@ def _round(args, repo: Path) -> int:
         # acababa de ensuciar.
         destino = None
         if usado is not None:
+            assert report is not None  # usado y report se asignan juntos
             try:
                 destino = _place_report(report, informe_pedido, repo, args.gate)
             except RoundError:
@@ -1143,6 +1148,7 @@ def _round(args, repo: Path) -> int:
             followup=seguimiento,
         )
     else:
+        assert destino is not None  # con un revisor usado, _place_report devolvio la ruta o lanzo
         entry, independence = usado
         resultado = _result(
             args, repository, base, head, merge_base, target_tip,
@@ -1156,22 +1162,22 @@ def _round(args, repo: Path) -> int:
     # por un enlace, por ejemplo) quedaba ensuciando el arbol con un resultado
     # que declaraba tree_unchanged, y ningun chequeo lo veia. Si el arbol
     # cambio, el resultado se retira. Por stdout sale despues: no se retira.
-    escrito = False
+    escrito: Path | None = None
     if destino_resultado is not None:
         try:
             _emit(resultado, destino_resultado, repo)
         except RoundError as exc:
             raise despues_de_pagar(exc) from exc
-        escrito = True
+        escrito = destino_resultado
     try:
         despues = tree_state(repo)
     except (RoundError, gitctx.GitError) as exc:
-        if escrito:
-            _withdraw(destino_resultado)
+        if escrito is not None:
+            _withdraw(escrito)
         raise despues_de_pagar(exc) from exc
     if despues != antes:
-        if escrito:
-            _withdraw(destino_resultado)
+        if escrito is not None:
+            _withdraw(escrito)
         estado(
             "round: the working tree changed during the round. The declaration is not "
             "written: a reviewer that writes is not a reviewer that only reads, and what "

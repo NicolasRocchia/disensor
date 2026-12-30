@@ -34,6 +34,28 @@ test = ["pytest>=8", "pytest-xdist>=3"]
 [project.scripts]
 disensor = "disensor.cli:main"
 
+[tool.ruff]
+target-version = "py310"
+extend-exclude = ["plano-evidencia"]
+
+[tool.ruff.lint]
+# Lo que encuentra errores: pyflakes, bugbear y los de sintaxis e imports de
+# pycodestyle. Las reglas se listan porque las que ruff trae por defecto cambian
+# con su version, y un bump no tiene que decidir que se exige aca.
+select = ["E4", "E7", "E9", "F", "B"]
+# Estilo que este repositorio usa a proposito: `l` por linea, lambdas con
+# nombre y dos sentencias por linea en los scripts de tools/.
+ignore = ["E701", "E702", "E731", "E741"]
+
+[tool.mypy]
+files = ["src"]
+python_version = "3.10"
+# Casi todo el codigo recibe `args` y `dict` sin anotar: sin esto mypy se
+# saltea el cuerpo de esas funciones y pasa en verde sin mirarlas.
+check_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

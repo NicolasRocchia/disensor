@@ -370,9 +370,9 @@ def parse_date_time(value: str) -> datetime | None:
     Python 3.11), and a declaration the validator accepted is not one the report
     gets to call undated. None for what the rule refuses.
     """
-    if date_time_problem(value) is not None:
-        return None
     m = DATE_TIME_FORM.fullmatch(value)
+    if m is None or date_time_problem(value) is not None:
+        return None
     year, month, day, hour, minute, second = (int(m.group(k)) for k in range(1, 7))
     micro = int((m.group(7) or "")[:6].ljust(6, "0"))
     offset = timedelta(0)

@@ -25,7 +25,7 @@ SEPARATOR = "\n---\n"
 
 
 def _read(name: str) -> str:
-    return resources.files("disensor").joinpath("prompts", name).read_text(encoding="utf-8")
+    return resources.files("disensor").joinpath("prompts").joinpath(name).read_text(encoding="utf-8")
 
 
 def brief_text(gate: str) -> str:

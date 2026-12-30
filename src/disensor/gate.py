@@ -52,16 +52,17 @@ import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from . import gitctx
 from .commitments import commitments_of
 from .cost import reviewer_floor_warning
 from .render import MARKER, md_code, md_literal, render_comment
 from .report import after_gate
-from .rules import CURRENT, load_schema, validate_artifact
+from .rules import CURRENT, validate_artifact
 from .scope import DEFAULT_SCOPE, ScopeError, accepts_for, floor_patterns, validate_scope
 
-DEFAULT_CONFIG = {
+DEFAULT_CONFIG: dict[str, Any] = {
     "criticality_level": "B",
     "level_A_enabled": False,
     "gate": {
@@ -242,6 +243,7 @@ def validate_config_shape(config: dict, where: str) -> None:
     # `level_A_enabled: "false"` is truthy, so an invalid configuration would
     # switch governance on instead of failing closed, and a string in
     # `level_A_accepted_confinement` turns the `in` check into a substring search.
+    kind: type
     for key, kind, kind_name in (
         ("level_A_enabled", bool, "a boolean"),
     ):
@@ -1144,9 +1146,7 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
     base_oid, head_oid, mb = ctx.base_oid, ctx.head_oid, ctx.merge_base
     config, policy_note = ctx.config, ctx.policy_note
     gate_cfg = config["gate"]
-    status = ctx.status
     new_paths, mutations, ordinary = ctx.new_paths, ctx.mutations, ctx.ordinary
-    requirement = classify_requirement(ctx)
 
     gate_errors: list[str] = []
     warnings: list[str] = []

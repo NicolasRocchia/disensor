@@ -6,9 +6,9 @@ import re
 from pathlib import Path
 
 from disensor.cli import build_parser
-ROOT = Path(__file__).resolve().parents[1]
-
 from disensor.guide import guide_text
+
+ROOT = Path(__file__).resolve().parents[1]
 
 PROMPT_HASH_PATTERN = re.compile(r"^sha256:[0-9a-f]{64}$")
 

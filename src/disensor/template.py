@@ -448,7 +448,7 @@ def from_round(resultado: dict, gate: str, level: str, profile: str, cwd: Path,
     if declarado["independence"] != "cross_family":
         revisor["fallback_reason"] = razon
 
-    items = []
+    items: list[dict] = []
     if declarado["independence"] != "cross_family":
         items.append({
             "id": f"r{len(items) + 1}",
@@ -478,7 +478,7 @@ def from_round(resultado: dict, gate: str, level: str, profile: str, cwd: Path,
             "requires_human_attention": True,
             "description": plantilla.format(n=len(binarios), files=mostrados),
         })
-    filas = []
+    filas: list[dict] = []
     if gate == "diff" and head_actual and anclas.get("merge_base_oid"):
         filas, pendientes = _preloaded_followups(resultado, head_actual, directory, cwd)
         for causa, pares in pendientes:

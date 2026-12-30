@@ -108,7 +108,7 @@ def test_each_kind_of_merge_lands_where_the_policy_and_the_declarations_put_it(r
     covered = repo.branch_merge("covered", "merge with a declaration", files={"src/b.py": "b"}, declare="full")
     short = repo.branch_merge("short", "merge with an abbreviated head", files={"src/c.py": "c"}, declare="short")
     uncovered = repo.branch_merge("uncovered", "merge without a declaration", files={"src/d.py": "d"})
-    exempt = repo.branch_merge("exempt", "merge of docs only", files={"docs/x.md": "x"})
+    repo.branch_merge("exempt", "merge of docs only", files={"docs/x.md": "x"})
     repo.write("src/direct.py", "direct")
     direct = repo.commit("direct push", AFTER)
     c = coverage_of(repo)

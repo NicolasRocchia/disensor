@@ -176,6 +176,7 @@ def _blob_prefix(oid: str, cwd: Path) -> bytes:
         [programs.require("git"), *READ_ONLY, "cat-file", "blob", oid],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, env=_git_env(DIFF_ENV_DROPPED),
     ) as proc:
+        assert proc.stdout is not None and proc.stderr is not None  # los dos son PIPE
         prefijo = proc.stdout.read(FIRST_FEW_BYTES)
         if len(prefijo) == FIRST_FEW_BYTES:
             proc.kill()
@@ -271,19 +272,21 @@ class _Batch:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             cwd=cwd, env=_git_env(()),
         )
+        assert self._proc.stdin is not None and self._proc.stdout is not None  # los dos son PIPE
+        self._stdin, self._stdout = self._proc.stdin, self._proc.stdout
 
     def ask(self, name: str) -> tuple[str, str, bytes] | None:
         try:
-            self._proc.stdin.write(name.encode("utf-8") + b"\n")
-            self._proc.stdin.flush()
-            header = self._proc.stdout.readline()
+            self._stdin.write(name.encode("utf-8") + b"\n")
+            self._stdin.flush()
+            header = self._stdout.readline()
             if header.endswith(b" missing\n"):
                 return None
             parts = header.rstrip(b"\n").split(b" ")
             if len(parts) != 3 or not _BATCH_OID.fullmatch(parts[0]) or not parts[2].isdigit():
                 raise _BatchUnusable(f"unexpected answer for {name}")
             size = int(parts[2])
-            body = self._proc.stdout.read(size + 1)
+            body = self._stdout.read(size + 1)
         except (OSError, ValueError) as exc:
             raise _BatchUnusable(str(exc)) from exc
         if len(body) != size + 1 or body[-1:] != b"\n":
@@ -292,13 +295,13 @@ class _Batch:
 
     def close(self) -> None:
         try:
-            self._proc.stdin.close()
+            self._stdin.close()
             self._proc.wait(timeout=5)
         except (OSError, subprocess.TimeoutExpired):
             self._proc.kill()
             self._proc.wait()
         finally:
-            self._proc.stdout.close()
+            self._stdout.close()
 
 
 class _Session:

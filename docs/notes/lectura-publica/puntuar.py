@@ -378,7 +378,7 @@ def filas_experimento_a(puntajes: dict) -> tuple[list[str], list[str]]:
             continue
         va, ta = celda(estados["antes"])
         vd, td = celda(estados["despues"])
-        cambios = [f"{i}: {marca(x)} a {marca(y)}" for i, x, y in zip(ITEMS, va, vd) if x != y]
+        cambios = [f"{i}: {marca(x)} a {marca(y)}" for i, x, y in zip(ITEMS, va, vd, strict=True) if x != y]
         filas.append(f"| {modelo} | {idioma} | {mostrar(ta)} | {mostrar(td)} | " + ("; ".join(cambios) if cambios else "ninguno") + " |")
     return filas, excluidas
 
