@@ -45,6 +45,7 @@ from .gate import (
     canonical_repo_path,
     classify_requirement,
     load_config_at,
+    merge_config,
     resolve_context,
 )
 from .pack import (
@@ -811,7 +812,7 @@ def main_round(args) -> int:
         return UNDECIDABLE
 
 
-def _level_without_a_range(args, repo: Path) -> str:
+def _config_without_a_range(args, repo: Path) -> dict:
     cfg_path = canonical_repo_path(args.config, gitctx.repo_root(repo), "--config")
     if args.base:
         rev = gitctx.resolve_commit(args.base, repo)
@@ -820,14 +821,14 @@ def _level_without_a_range(args, repo: Path) -> str:
             rev = gitctx.resolve_commit("HEAD", repo)
         except gitctx.GitError:
             # Sin commits y con el arbol limpio no hay configuracion que leer.
-            return "B"
+            return merge_config({})
     try:
         config, _ = load_config_at(rev, cfg_path, repo)
     except (json.JSONDecodeError, UnicodeDecodeError, GateFailure) as exc:
         raise RoundError(
             f"cannot read the criticality level from {cfg_path} at {rev[:12]}: {exc}"
         ) from exc
-    return config.get("criticality_level", "B")
+    return config
 
 
 def _round(args, repo: Path) -> int:
@@ -978,11 +979,9 @@ def _round(args, repo: Path) -> int:
     # commit que esta en el checkout. No es el control, que sigue siendo la
     # regla sobre la declaracion: una rama que se baja el nivel solo paga una
     # ronda que el nivel A no le va a admitir.
-    if args.gate == "diff":
-        nivel = ctx.config.get("criticality_level", "B")
-    else:
-        nivel = _level_without_a_range(args, repo)
-    if nivel == "A":
+    config = ctx.config if args.gate == "diff" else _config_without_a_range(args, repo)
+    piso = config["gate"].get("minimum_independence") is not None
+    if config["criticality_level"] == "A":
         chain = [
             (e, ind) for e, ind in chain
             if ind == "cross_family" and e.get("hardening") == "verified"
@@ -994,6 +993,14 @@ def _round(args, repo: Path) -> int:
                 "admissible at the level reserved for what cannot be undone."
             )
             return CHAIN_EXHAUSTED
+    elif piso:
+        fuera = [e["id"] for e, ind in chain if ind != "cross_family"]
+        chain = [(e, ind) for e, ind in chain if ind == "cross_family"]
+        if fuera:
+            estado(
+                f"round: left out of the chain, same family as the generator: {', '.join(fuera)}. "
+                "The policy sets gate.minimum_independence to cross_family"
+            )
     if not chain:
         # Una entrada desactualizada se excluye de la cadena, y quedarse con
         # "no hay revisor" cuando hay uno registrado manda a buscar el problema
@@ -1001,7 +1008,15 @@ def _round(args, repo: Path) -> int:
         viejas = [stale_entry(e) for e in registry.get("reviewers", []) if stale_entry(e)]
         for aviso in viejas:
             estado(f"round: {aviso}")
-        if not viejas:
+        if piso:
+            estado(
+                "round: the policy demands a reviewer from another family "
+                "(gate.minimum_independence), and none registered on this machine qualifies. Do not "
+                "declare a round with your own family instead, the gate would not count it: leave the "
+                "pull request open and run the round on a machine that has one. To look for one "
+                "here: disensor reviewer suggest"
+            )
+        elif not viejas:
             estado(
                 "round: no reviewer registered on this machine. Run `disensor reviewer suggest`; "
                 "an assistant can register what it finds, and an entry outside the catalogue "

@@ -125,6 +125,38 @@ def test_each_kind_of_merge_lands_where_the_policy_and_the_declarations_put_it(r
     assert early not in {row["oid"] for row in c.uncovered} and covered != short
 
 
+def test_the_independence_floor_of_today_judges_the_merges_of_before(repo):
+    path = repo.path / "disensor.config.json"
+    repo.branch_merge("other", "merge reviewed by another family", files={"src/b.py": "b"}, declare="full")
+    repo.git("switch", "-q", "-c", "own")
+    repo.write("src/c.py", "c")
+    declared = repo.path / repo.artifact(repo.commit("own: code"), name="own")
+    data = json.loads(declared.read_text(encoding="utf-8"))
+    generator = data["actors"]["generator"]
+    data["actors"]["reviewers"][0] |= {
+        "family": generator["family"], "model": generator["model"],
+        "independence": "same_model_fresh_context", "fallback_reason": {"code": "no_other_family_available"},
+    }
+    data["residue"]["items"].append({
+        "id": "r9", "class": "reviewer_correlation", "reviewer_ref": "r1", "requires_human_attention": True,
+        "description": "El revisor comparte modelo con el generador y sus errores sistematicos no se cubrieron.",
+    })
+    declared.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    repo.commit("own: declaration")
+    repo.git("switch", "-q", "main")
+    repo.git("merge", "-q", "--no-ff", "-m", "merge reviewed by its own family", "own", date=AFTER)
+    own = repo.git("rev-parse", "HEAD")
+    assert (coverage_of(repo).covered, coverage_of(repo).uncovered) == (2, [])
+
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["gate"]["minimum_independence"] = "cross_family"
+    path.write_text(json.dumps(config), encoding="utf-8")
+    repo.commit("raise the floor")
+    after = coverage_of(repo)
+    assert after.covered == 1
+    assert [row["oid"] for row in after.uncovered] == [own]
+
+
 def test_a_merge_that_rewrites_evidence_is_counted_and_marked(repo):
     repo.branch_merge("first", "merge with a declaration", files={"src/b.py": "b"}, declare="full")
     decl = next((repo.path / ".residue").glob("*.json"))

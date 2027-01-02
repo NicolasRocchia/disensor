@@ -35,6 +35,10 @@ Per PR:
       with its current fingerprint in a diff declaration that witnesses the PR,
       and no row answers a pair that is not one. Without plans and without
       rows it does nothing; without a diff witness it says it did not evaluate.
+  G11: independence floor, off unless the policy sets `minimum_independence`.
+      With it, a declaration none of whose reviewers comes from another family
+      than the generator stays as a record and covers nothing: it does not
+      count for G1, G6, G7 or G10.
 
 The honest limit inherited from the protocol has not moved: the machine detects
 the empty field and the generic marker, not the false declaration.
@@ -80,7 +84,9 @@ KNOWN_CONFIG_KEYS = {"criticality_level", "level_A_enabled", "gate"}
 # aplica. Dos constantes con el mismo nombre en dos modulos derivan sin aviso.
 CURRENT_SCHEMA = CURRENT
 
-KNOWN_GATE_KEYS = {"required", "level_A_accepted_confinement", "warn_unverified_confinement", "scope"}
+KNOWN_GATE_KEYS = {
+    "required", "level_A_accepted_confinement", "warn_unverified_confinement", "scope", "minimum_independence",
+}
 
 UNDECIDABLE = 6
 
@@ -259,6 +265,10 @@ def validate_config_shape(config: dict, where: str) -> None:
     for mode in gate.get("level_A_accepted_confinement", []):
         if not isinstance(mode, str):
             raise GateFailure(f"{where}: gate.level_A_accepted_confinement must hold strings")
+    if "minimum_independence" in gate and gate["minimum_independence"] != "cross_family":
+        raise GateFailure(
+            f"{where}: gate.minimum_independence must be \"cross_family\", or be left out to demand nothing"
+        )
     try:
         validate_scope(gate.get("scope", DEFAULT_SCOPE))
     except ScopeError as exc:
@@ -847,6 +857,37 @@ def review_requirement(directory, config_path, base, head, repo_dir: Path):
     return ctx, classify_requirement(ctx)
 
 
+def meets_independence(data: dict, config: dict) -> bool:
+    """Whether a valid declaration reaches the independence floor of the policy.
+
+    One reviewer from another family is enough, and the others can be of the
+    generator's own. Families are compared instead of reading `independence`:
+    R4 ties one to the other, and a declaration older than v0.4 has no such
+    field.
+    """
+    if config["gate"].get("minimum_independence") is None:
+        return True
+    actors = data["actors"]
+    return any(r["family"] != actors["generator"]["family"] for r in actors["reviewers"])
+
+
+def _below_floor_error(below: list[Artifact]) -> str:
+    def described(a: Artifact) -> str:
+        reviewers = ", ".join(
+            f"reviewer {r['reviewer_id']}: {r.get('independence', 'not declared')}"
+            for r in a.data["actors"]["reviewers"]
+        )
+        return f"{a.event_id[:8]} ({reviewers})"
+
+    return (
+        f"[G11] not counted as coverage: {'; '.join(described(a) for a in below)}. The policy of the "
+        "target sets gate.minimum_independence to cross_family, and no reviewer there comes from "
+        "another family than the generator. The declaration can stay as a record. A round with a "
+        "reviewer from another family is still due: if this machine has none, leave the pull request "
+        "open and run it where there is one."
+    )
+
+
 @dataclass(frozen=True)
 class Coverage:
     errors: list[str]
@@ -859,7 +900,7 @@ def assess_coverage(
     artifacts: list[Artifact], ordinary: list[str], config: dict, evidence_root: str, config_path: str,
     declarations: set[str],
 ) -> Coverage:
-    """G1, G6 and G7: every path covered, and somebody saw the whole final tree.
+    """G1, G6, G7 and G11: every path covered, and somebody saw the whole final tree.
 
     El alcance por ruta lo resuelve `accepts_for`, la misma funcion que usa
     `classify_requirement`: la cobertura se evalua sobre exactamente las rutas
@@ -869,7 +910,11 @@ def assess_coverage(
     notes: list[str] = []
     scope = config["gate"].get("scope", DEFAULT_SCOPE)
     floor = floor_patterns(config_path, evidence_root)
-    usable = [a for a in artifacts if a.valid]
+    usable: list[Artifact] = []
+    below: list[Artifact] = []
+    for a in artifacts:
+        if a.valid:
+            (usable if meets_independence(a.data, config) else below).append(a)
 
     accepts: dict[str, list[str]] = {}
     for path in ordinary:
@@ -882,6 +927,10 @@ def assess_coverage(
     if not demanding:
         # Every changed path is exempt by a policy someone wrote in the base on
         # purpose. Demanding a declaration anyway would contradict the exemption.
+        return Coverage(errors, notes, demanding, [])
+
+    if not usable and below:
+        errors.append(_below_floor_error(below))
         return Coverage(errors, notes, demanding, [])
 
     if not usable:
@@ -945,6 +994,8 @@ def assess_coverage(
             f"({' or '.join(sorted(required_gates))}) has to reach the head with no path that "
             "requires review changed behind it."
         )
+    if errors and below:
+        errors.append(_below_floor_error(below))
     return Coverage(errors, notes, demanding, witnesses)
 
 
@@ -1231,6 +1282,11 @@ def _run_gate(directory, config_path, base, head, repo_dir: Path, post: bool,
             "the policy at the base of the PR declares gate.required=false: coverage is not "
             "demanded, but the declarations this PR does add are still validated"
         )
+        if gate_cfg.get("minimum_independence") is not None:
+            warnings.append(
+                "gate.minimum_independence has no effect while gate.required=false: it decides which "
+                "declarations count as coverage, and coverage is not demanded"
+            )
 
     if gitctx.path_exists(head_oid, cfg_path, repo_dir):
         try:
