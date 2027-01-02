@@ -1,0 +1,90 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "790f7328-6145-443c-8d45-823c8be5bda8",
+    "created_at": "2027-01-02T01:36:18-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "de76f7d94608b2c8830616f349bf2f620b34b8b8",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "88191406d55192adf06556ad06719b9050258b6b"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-code"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-6.1-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "El cambio lo escribió Dependabot: una línea de suite.yml que sube actions/setup-node de 7.1.0 a 7.2.0. El generador declarado es el asistente que condujo la ronda y verificó. El revisor no pudo correr el job de GitHub con la Action nueva. Lo corrió el CI de este PR sobre el commit revisado, antes de la ronda: suite / conformidad-ts bajó setup-node en 8fccf151 y terminó en verde (run 52654638235). Ese job encontró Node 22.24.0 en la caché del runner, así que el código que cambia en 7.2.0 para bajar el manifiesto de versiones, con su alternativa en raw.githubusercontent.com, no se ejercitó: corre recién cuando la imagen no traiga un Node 22. El SHA es el del tag v7.2.0, verificado con la API de GitHub."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "La suite de Python del revisor no terminó en verde: 2 failed, 1338 passed y 12 skipped en Windows con Python 3.14. Las dos fallas, tests/test_upgrade.py:285 y tests/test_v04.py:669, comparan bytes y vienen de la copia donde corrió la ronda, que el generador clonó con core.autocrlf=true y quedó en CRLF. El generador corrió esos dos archivos sobre el mismo commit en una copia en LF y pasaron completos (42 y 26 pruebas), pero no repitió ahí la suite entera: la cubre el CI del PR, en verde en Linux, Windows y macOS sobre el commit revisado (en Windows, 1339 passed y 13 skipped). Las pruebas salteadas quedan fuera de lo ejecutado. El confinamiento se verificó con git status limpio después de la ronda, que no ve escrituras fuera del árbol; el revisor informó que dejó copias temporales fuera del checkout."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 424
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:3d580db0bb363a7ab43d0cc17d360ea16f95fb3963b8058098eae2979d419131",
+      "report_hash": "sha256:408df9cd14cff1b4c98338e05e99b4400ed307c8d334f85ca2cdcb857780c924",
+      "reviewer_seconds": 324,
+      "consent": {
+        "recorded": true,
+        "given_at": "2027-01-02T04:29:48Z",
+        "disensor_version": "0.19.0",
+        "stdin_terminal": true,
+        "stdout_terminal": true
+      }
+    }
+  }
+}
