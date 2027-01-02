@@ -1,0 +1,90 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "d4ffa8bd-1a90-406e-b6e3-58707327a452",
+    "created_at": "2027-01-02T01:59:30-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "8d46ffe9e9099129ca85354b377a9ac850c721c0",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "7327b2812454d0140570265cb837243efd8fb5ae"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-code"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-6.1-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "environment_not_reproducible",
+        "requires_human_attention": false,
+        "description": "El Worker no se desplegó ni se corrió en Cloudflare con fast-uri 3.1.9: el revisor lo declaró como no ejecutado y el generador tampoco lo hizo. Lo verificado es en Node: los dos corrieron la conformidad (185 vectores, 28 casos, 17 reglas, cero divergencias) y las pruebas de ingesta y recibo con 3.1.9 instalado. El generador además instaló de cero con npm ci, verificó las firmas del registro con npm audit signatures y midió que fast-uri se llama al compilar los cuatro esquemas del repositorio y ninguna vez al validar los 189 archivos de spec/vectors, así que un pedido no llega a esa librería por ese camino."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "El revisor no pudo correr npm run typecheck: la sesión le dio Node 16.20.2 y el TypeScript instalado no arranca ahí. El generador lo corrió con Node 22 sobre este mismo commit y salió en 0, pero es la verificación de una sola de las dos partes. Las 12 pruebas de Python salteadas en Windows tampoco corrieron en la ronda. El confinamiento se verificó con git status limpio antes y después, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 380
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:e0aa4fee0d250f1be604a51fcf479a2824a85c5eb685c0d98a53ce964e0d6d0e",
+      "report_hash": "sha256:e682461d8f45b0ae18af9a1de783251aef38e6c45ac8c17cff671d713951a1da",
+      "reviewer_seconds": 342,
+      "consent": {
+        "recorded": true,
+        "given_at": "2027-01-02T04:29:48Z",
+        "disensor_version": "0.19.0",
+        "stdin_terminal": true,
+        "stdout_terminal": true
+      }
+    }
+  }
+}
