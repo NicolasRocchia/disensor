@@ -13,7 +13,7 @@ own functions over the same context: first parent as base, second parent as
 head, the range from their merge base, the policy of the tip. Whether a review
 was demanded comes from `classify_requirement`; each declaration the PR added
 goes through `judge_artifact` (G2 to G5, G8), coverage through
-`assess_coverage` (G1, G6, G7) and the plan follow-up through
+`assess_coverage` (G1, G6, G7, G11) and the plan follow-up through
 `assess_followups` (G10). The one check left out is G9, the current
 schema version: a superseded schema was the one in force when an old merge
 happened, and G9 exists to keep new evidence current, not to rewrite what the
@@ -152,7 +152,7 @@ def _judge_merge(out: Coverage, oid: str, parents: list[str], when: datetime, su
     Base is the first parent, head the second, the range their merge base to
     the head. The declarations the PR added go through the gate's own
     per-artifact checks (G2 to G5, G8; not G9, see the module docstring) and
-    its coverage evaluation (G1, G6, G7); a mutation of evidence already there
+    its coverage evaluation (G1, G6, G7, G11); a mutation of evidence already there
     fails the merge as it fails the PR (G8). The first reason travels to the
     row, and a declaration the gate rejects names its own error, which is
     what whoever coordinates needs to read.

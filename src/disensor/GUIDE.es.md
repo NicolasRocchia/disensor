@@ -14,7 +14,7 @@ runbook, no esta guía; la skill manda acá para cada campo.
 El validador (`disensor validate`) hace cumplir buena parte de lo que está
 descrito acá, pero no todo: donde hay una regla del validador, esta guía la
 nombra, y lo que no se nombra es obligación del método que nadie verifica por
-vos. El gate de CI agrega sus propios chequeos, G1 a G10: algunos leen el artefacto
+vos. El gate de CI agrega sus propios chequeos, G1 a G11: algunos leen el artefacto
 que estás llenando (su nivel, su confinamiento, si el commit revisado pertenece
 al pull request) y otros leen el pull request entero (cobertura, testigo de
 integración, evidencia de solo agregar, el seguimiento de sus planes). Están documentados en la referencia, no
@@ -183,14 +183,16 @@ gate anota que el seguimiento no se evaluó y no falla por eso.
   (por qué la ronda se conformó con menos) y un ítem de residuo de clase
   `reviewer_correlation` que nombre a ese revisor: los errores que un modelo
   comparte consigo mismo no los cubrió esta ronda, y eso es residuo. El nivel A
-  no lo admite. Con `disensor round` se calcula, no se elige: otra familia es
-  `cross_family`; la familia del generador con otro nombre de modelo,
-  `same_family_distinct_model`; un revisor registrado con el nombre que se
-  pasó como `--generator-model`, `same_model_fresh_context`. La comparación es
-  literal, así que pasá el nombre exacto del modelo, el mismo con que se
-  registró el revisor: sin `--generator-model` un revisor de tu familia queda
-  registrado como tu propio modelo, la menor independencia que la ronda puede
-  afirmar, y la ronda avisa.
+  no lo admite. Por debajo, un repositorio cuya política pone
+  `gate.minimum_independence` necesita al menos un revisor de otra familia: sin
+  ninguno, la declaración es válida y no cubre nada (G11). Con `disensor round`
+  la independencia se calcula, no se elige: otra familia es `cross_family`; la
+  familia del generador con otro nombre de modelo, `same_family_distinct_model`;
+  un revisor registrado con el nombre que se pasó como `--generator-model`,
+  `same_model_fresh_context`. La comparación es literal, así que pasá el nombre
+  exacto del modelo, el mismo con que se registró el revisor: sin
+  `--generator-model` un revisor de tu familia queda registrado como tu propio
+  modelo, la menor independencia que la ronda puede afirmar, y la ronda avisa.
 - `reviewers[].hardening`: `verified` si el revisor corrió por un adaptador
   que neutraliza, para versiones y condiciones concretas, las fuentes
   enumeradas que el CLI carga solo antes de tu consigna: los archivos de

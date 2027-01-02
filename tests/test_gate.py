@@ -239,6 +239,129 @@ def test_without_a_witness_the_coverage_has_none_to_offer():
     assert coverage.witnesses == []
 
 
+# --- the independence floor ---------------------------------------------------
+
+CROSS_FAMILY = {**CONFIG, "gate": {"minimum_independence": "cross_family"}}
+
+
+def same_family(reviewer_id: str = "r1") -> tuple[dict, dict]:
+    """A reviewer of the generator's own family, and the residue it owes."""
+    generator = DIFF["actors"]["generator"]
+    reviewer = {
+        **DIFF["actors"]["reviewers"][0],
+        "reviewer_id": reviewer_id, "family": generator["family"], "model": generator["model"],
+        "independence": "same_model_fresh_context", "fallback_reason": {"code": "policy_allowed_degradation"},
+    }
+    return reviewer, {
+        "id": "r9", "class": "reviewer_correlation", "reviewer_ref": reviewer_id,
+        "requires_human_attention": True,
+        "description": "El revisor comparte modelo con el generador y sus errores sistematicos no se cubrieron.",
+    }
+
+
+def degraded(repo: Repo, path: str, *, keep_the_other: bool = False) -> None:
+    """Rewrite a declaration so its reviewer is, or is joined by, one of the generator's family."""
+    data = json.loads((repo.path / path).read_text(encoding="utf-8"))
+    reviewer, residue = same_family("r2" if keep_the_other else "r1")
+    data["actors"]["reviewers"] = [*(data["actors"]["reviewers"] if keep_the_other else []), reviewer]
+    data["residue"]["items"].append(residue)
+    repo.write(path, json.dumps(data, ensure_ascii=False))
+
+
+def under(repo: Repo, config: dict) -> str:
+    repo.config(config)
+    return repo.commit("chore: policy")
+
+
+@pytest.mark.parametrize("policy, code", [(CONFIG, 0), (CROSS_FAMILY, 1)], ids=["off", "on"])
+def test_a_same_family_declaration_covers_only_while_the_floor_is_off(repo, capsys, policy, code):
+    base = under(repo, {**policy, "gate": {"required": True, **policy.get("gate", {})}})
+    repo.write("src/app.py", "code")
+    path = repo.artifact("diff", head=repo.commit("feat"), base=base)
+    degraded(repo, path)
+    assert repo.run(base, repo.commit("docs(residue)")) == code
+    printed = out(capsys)
+    assert ("[G11]" in printed) == bool(code)
+    assert "[G1]" not in printed
+    if code:
+        assert "reviewer r1: same_model_fresh_context" in printed
+
+
+def test_a_cross_family_declaration_meets_the_floor(repo, capsys):
+    base = under(repo, CROSS_FAMILY)
+    repo.write("src/app.py", "code")
+    repo.artifact("diff", head=repo.commit("feat"), base=base)
+    assert repo.run(base, repo.commit("docs(residue)")) == 0
+    assert "[G11]" not in out(capsys)
+
+
+def test_one_reviewer_from_another_family_is_enough_within_a_declaration(repo, capsys):
+    base = under(repo, CROSS_FAMILY)
+    repo.write("src/app.py", "code")
+    path = repo.artifact("diff", head=repo.commit("feat"), base=base)
+    degraded(repo, path, keep_the_other=True)
+    assert repo.run(base, repo.commit("docs(residue)")) == 0
+    assert "[G11]" not in out(capsys)
+
+
+def test_a_same_family_declaration_does_not_spoil_one_that_meets_the_floor(repo, capsys):
+    base = under(repo, CROSS_FAMILY)
+    repo.write("src/app.py", "code")
+    code = repo.commit("feat")
+    repo.artifact("diff", head=code, base=base, name="cccccccc-1a2b-4c3d-8e5f-6a7b8c9d0e1f",
+                  event_id="cccccccc-1a2b-4c3d-8e5f-6a7b8c9d0e1f")
+    extra = repo.artifact("diff", head=code, base=base, event_id="dddddddd-1a2b-4c3d-8e5f-6a7b8c9d0e1f")
+    degraded(repo, extra)
+    assert repo.run(base, repo.commit("docs(residue)")) == 0
+    assert "[G11]" not in out(capsys)
+
+
+def test_a_same_family_round_does_not_refresh_a_stale_cross_family_one(repo, capsys):
+    """El hueco que dejaria pedir solo que exista alguna declaracion de otra familia."""
+    base = under(repo, CROSS_FAMILY)
+    repo.write("src/app.py", "code")
+    repo.artifact("diff", head=repo.commit("feat"), base=base, event_id="cccccccc-1a2b-4c3d-8e5f-6a7b8c9d0e1f")
+    repo.commit("docs(residue) 1")
+    repo.write("src/app.py", "code nobody else read")
+    late = repo.artifact("diff", head=repo.commit("feat 2"), base=base,
+                         event_id="dddddddd-1a2b-4c3d-8e5f-6a7b8c9d0e1f")
+    degraded(repo, late)
+    assert repo.run(base, repo.commit("docs(residue) 2")) == 1
+    printed = out(capsys)
+    assert "[G6]" in printed
+    assert "[G11] not counted as coverage: dddddddd (reviewer r1: same_model_fresh_context)" in printed
+
+
+def test_the_floor_in_force_is_the_one_of_the_target(repo, capsys):
+    base = under(repo, CROSS_FAMILY)
+    repo.config(CONFIG)
+    repo.write("src/app.py", "code")
+    path = repo.artifact("diff", head=repo.commit("feat that lifts its own floor"), base=base)
+    degraded(repo, path)
+    assert repo.run(base, repo.commit("docs(residue)")) == 1
+    assert "[G11]" in out(capsys)
+
+
+def test_the_floor_reads_the_families_of_a_declaration_without_the_independence_field():
+    older = {"actors": {"generator": {"family": "anthropic"}, "reviewers": [{"family": "openai"}]}}
+    assert gate_module.meets_independence(older, gate_module.merge_config(CROSS_FAMILY))
+
+
+@pytest.mark.parametrize("value", ["same_family_distinct_model", "CROSS_FAMILY", "", None, True, ["cross_family"]])
+def test_an_unknown_floor_is_undecidable_and_not_ignored(repo, capsys, value):
+    base = under(repo, {**CONFIG, "gate": {"minimum_independence": value}})
+    repo.write("src/app.py", "code")
+    assert repo.run(base, repo.commit("feat")) == UNDECIDABLE
+    assert "gate.minimum_independence must be" in "".join(capsys.readouterr())
+
+
+def test_the_floor_says_when_it_decides_nothing(repo, capsys):
+    base = under(repo, {**CONFIG, "gate": {"required": False, "minimum_independence": "cross_family"}})
+    repo.write("src/app.py", "code")
+    assert repo.run(base, repo.commit("feat")) == 0
+    assert "gate.minimum_independence has no effect" in out(capsys)
+
+
 # --- policy comes from the base ----------------------------------------------
 
 def test_pr_cannot_switch_off_the_gate_it_is_being_judged_by(repo, capsys):

@@ -1146,6 +1146,73 @@ def que_anota(tmp_path: Path, antes: str = "") -> dict:
     )]}
 
 
+PISO = '{"criticality_level": "%s", "gate": {"minimum_independence": "cross_family"}}'
+
+
+def _con_piso(repo: Path, nivel: str = "B") -> None:
+    git(repo, "checkout", "-q", "main")
+    (repo / "disensor.config.json").write_text(PISO % nivel, encoding="utf-8")
+    commit(repo, "piso de independencia")
+    git(repo, "checkout", "-q", "trabajo")
+    git(repo, "merge", "-q", "main", "-m", "traer politica")
+    un_cambio(repo)
+
+
+def _local(tmp_path: Path, nombre: str, familia: str) -> dict:
+    return dict(entrada(nombre, familia, revisor_falso(tmp_path, nombre, anota_y_escribe())), egress="local")
+
+
+@pytest.mark.parametrize("gate", ["diff", "plan"])
+@pytest.mark.parametrize("nivel", ["B", "C"])
+def test_with_the_floor_a_same_family_reviewer_never_runs(
+    gate, nivel, repo: Path, monkeypatch, tmp_path, capsys,
+):
+    """Correrla seria pagar una ronda que el gate no va a contar (#237)."""
+    _con_piso(repo, nivel)
+    registro = {"reviewers": [_local(tmp_path, "pariente", "anthropic")]}
+    corre = correr if gate == "diff" else correr_plan
+    assert corre(repo, registro, monkeypatch, tmp_path) == CHAIN_EXHAUSTED
+    err = capsys.readouterr().err
+    assert "left out of the chain, same family as the generator: pariente" in err
+    assert "leave the pull request open" in err
+    assert llamadas(tmp_path) == 0
+
+
+def test_with_the_floor_and_nobody_registered_the_round_says_what_is_missing(
+    repo: Path, monkeypatch, tmp_path, capsys,
+):
+    _con_piso(repo)
+    assert correr(repo, {"reviewers": []}, monkeypatch, tmp_path) == CHAIN_EXHAUSTED
+    err = capsys.readouterr().err
+    assert "the policy demands a reviewer from another family" in err
+    assert "left out of the chain" not in err
+
+
+def test_with_the_floor_a_failed_cross_family_reviewer_has_no_same_family_relief(
+    repo: Path, monkeypatch, tmp_path, capsys,
+):
+    _con_piso(repo)
+    ajeno = dict(entrada("ajeno", "openai", revisor_falso(tmp_path, "ajeno", ESCRIBE_Y_FALLA)), egress="local")
+    registro = {"reviewers": [ajeno, _local(tmp_path, "pariente", "anthropic")]}
+    assert correr(repo, registro, monkeypatch, tmp_path) == CHAIN_EXHAUSTED
+    assert llamadas(tmp_path) == 0
+
+
+def test_with_the_floor_the_reviewer_from_another_family_runs(repo: Path, monkeypatch, tmp_path, capsys):
+    _con_piso(repo)
+    registro = {"reviewers": [_local(tmp_path, "pariente", "anthropic"), _local(tmp_path, "ajeno", "openai")]}
+    assert correr(repo, registro, monkeypatch, tmp_path) == OK
+    resultado = json.loads((tmp_path / "resultado.json").read_text(encoding="utf-8"))
+    assert resultado["declared"]["family"] == "openai"
+
+
+def test_without_the_floor_the_same_family_reviewer_still_runs(repo: Path, monkeypatch, tmp_path):
+    un_cambio(repo)
+    registro = {"reviewers": [_local(tmp_path, "pariente", "anthropic")]}
+    assert correr(repo, registro, monkeypatch, tmp_path) == OK
+    assert llamadas(tmp_path) == 1
+
+
 def _ocupado(repo: Path, tmp: Path) -> dict:
     (tmp / "ocupado.md").write_text("de otro", encoding="utf-8")
     return {"report": tmp / "ocupado.md"}

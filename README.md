@@ -244,7 +244,7 @@ field-by-field guide is `disensor guide`.
 
 - `spec/residue.schema.json`: the artifact schema (JSON Schema 2020-12), version residue/v0.5. Superseded versions keep their own frozen resource next to it.
 - `spec/examples/`: three example artifacts, including a real anonymised event and the minimized profile with no free text.
-- `src/disensor/`: Python package with the validator (rules R0 to R16), the CI gate (checks G1 to G10), the PR comment rendering, the HTML residue report (`report`), artifact and repository scaffolding (`init`), and the packaged filling guide (`GUIDE.md`).
+- `src/disensor/`: Python package with the validator (rules R0 to R16), the CI gate (checks G1 to G11), the PR comment rendering, the HTML residue report (`report`), artifact and repository scaffolding (`init`), and the packaged filling guide (`GUIDE.md`).
 - `action.yml`: composite GitHub Action, ready to use.
 - `docs/integracion-claude-code.md` (Spanish only): how the real flow (Claude Code plus a reviewer from another family) emits the artifact at the close of each event.
 - `docs/antecedentes.md` (Spanish only): where the method sits relative to the literature (residual doubt and defeaters, design rationale and its capture bottleneck, multi-agent adversarial review, governance runtimes, supply chain provenance), with the verification status of each reference.
@@ -529,7 +529,8 @@ a round with the same model and no context is a declarable degraded mode: the
 declaration records the independence it actually had, why it settled for less,
 and a residue item saying that the errors the model shares with itself were not
 covered. Worse than the real thing, and infinitely better than not being able to
-declare what happened.
+declare what happened. A repository that does not want to settle for that below
+Level A says so in its policy: see [Independence floor](#independence-floor).
 
 With a single assistant, the reviewer is your own model with a fresh context,
 and two names make that true in the record: register the reviewer with your
@@ -587,7 +588,8 @@ the exemptions mean the same), it lists the ones whose PR brought no
 declaration the gate admits, judged with the gate's own functions: the checks
 on the declaration itself (identity and uniqueness, G8; level, G2 and G3;
 confinement, G4; membership, G5) and coverage (every demanding path in its
-final state, G6; the integrated tree witnessed, G7), and counts the direct
+final state, G6; the integrated tree witnessed, G7; the independence floor, if
+the policy sets one, G11), and counts the direct
 commits apart. G9, the current schema version, is the one check left out: a
 superseded schema was the one in force when an old merge happened. Those are
 still today's gates: a merge older than one of them can show up uncovered
@@ -653,6 +655,7 @@ Per PR:
 - **G8, evidence is append-only**: a PR cannot modify, delete or rename declarations that were already there, nor reuse an existing `event_id`. A declaration is a regular `.json` file directly under the evidence directory. Anything else placed there, a file in a subdirectory or a symlink included, enters as an ordinary change and is frozen like the rest, but it is never read as evidence: not when the PR adds it, and not afterwards.
 - **G9, new declarations state the current version**: a declaration the PR adds has to declare `residue/v0.5`. Superseded versions are still read so that history is not rewritten; that readability is not a permit to keep emitting under the weaker rules. The evidence plane applies the same criterion at ingestion.
 - **G10, plan follow-up**: from residue/v0.5, every commitment of a plan the PR declares (an `incorporated` finding of a full-profile plan that did not close in the plan itself) has a row with its current fingerprint in the `plan_followups` of a diff declaration that witnesses the PR, and every row names a commitment of this PR. Among witnesses, the negative outcome wins. Without a diff witness, the follow-up is noted as not evaluated. A PR that declares no plan pays nothing for it: no rows and no failures. It needs the git range, so the evidence plane, which validates one declaration at a time, does not apply it.
+- **G11, independence floor**: off by default. When the policy sets `gate.minimum_independence`, a declaration none of whose reviewers comes from another model family than the generator stays as a record and covers nothing: it does not count for G1, G6, G7 or G10. See [Independence floor](#independence-floor).
 
 The gate **fails closed**: if it cannot resolve the PR range, it does not go
 green. A compliance control that cannot decide does not approve.
@@ -710,6 +713,52 @@ absence of policy is not a permit.
 whatever `scope` says. Without that floor, an innocent-looking policy such as
 `**/*.yml` with `architecture` would downgrade the workflows, which are the
 source of the control itself.
+
+## Independence floor
+
+Level A demands that every reviewer comes from another model family. Below it, a
+round with the generator's own family is declarable and the gate accepts it. A
+repository that wants another family at its level too turns this key on:
+
+```json
+{
+  "criticality_level": "B",
+  "level_A_enabled": false,
+  "gate": {
+    "minimum_independence": "cross_family"
+  }
+}
+```
+
+`cross_family` is the only value, and leaving the key out is the default: nothing
+changes for whoever works with a single assistant. With it, at any level:
+
+- **One reviewer from another family is enough.** A second opinion from the
+  generator's own family can sit next to it, in the same declaration or in another
+  one of the same pull request.
+- **The review that counts is the one from the other family.** A declaration with
+  no reviewer from another family is not an error: it stays as a record of what
+  happened, and it covers nothing (G11). So if the code changes after the
+  cross-family round, a later round of the generator's own family does not replace
+  it.
+- **`disensor round` applies the same floor before it spends anything.** It leaves
+  the reviewers of the generator's family out of the chain, and if none is left it
+  exits 4 and says that the policy demands another family. An agent on a machine
+  without that reviewer leaves the pull request open instead of degrading the
+  round.
+
+Like the rest of the policy, it is read from the tip of the target branch, so a pull
+request that removes the key is judged with the key on. A gate older than the key
+refuses it as unknown (exit 6): first raise the version the workflow pins, then add
+the key. And the board of `disensor report` judges the whole history with today's
+policy, so turning it on can list as uncovered an old merge that passed with a
+degraded round.
+
+It closes the honest degradation, not the false one: the family is declared, and no
+gate can prove which model answered
+([#73](https://github.com/NicolasRocchia/disensor/issues/73)). Two different vendors
+that both fall under `other` count as the same family
+([#226](https://github.com/NicolasRocchia/disensor/issues/226)).
 
 ## Deployment requirements
 

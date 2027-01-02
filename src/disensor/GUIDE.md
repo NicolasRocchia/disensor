@@ -9,7 +9,7 @@ guide; the skill sends here for every field.
 The validator (`disensor validate`) enforces much of what is described here,
 but not all of it: where a validator rule exists, this guide names it, and what
 is not named is the method's obligation that nobody checks for you. The CI gate adds
-its own checks, G1 to G10: some read the artifact you are filling (its level,
+its own checks, G1 to G11: some read the artifact you are filling (its level,
 its confinement, whether its reviewed commit belongs to the pull request) and
 some read the pull request as a whole (coverage, integration witness,
 append-only evidence, the follow-up of its plans). They are documented in the reference, not here.
@@ -177,14 +177,16 @@ the gate notes that the follow-up was not evaluated and does not fail for it.
   `fallback_reason` (why the round settled for less) and a residue item of
   class `reviewer_correlation` naming that reviewer: the errors a model shares
   with itself were not covered by the round, and that is residue. Level A does
-  not admit it at all. With `disensor round` it is computed, not chosen:
-  another family is `cross_family`; the generator's family with a different
-  model name, `same_family_distinct_model`; a reviewer registered with the
-  name passed as `--generator-model`, `same_model_fresh_context`. The
-  comparison is literal, so pass the exact model name, the one the reviewer
-  was registered with: without `--generator-model` a reviewer of your family
-  is recorded as your own model, the least independence the round can claim,
-  and the round warns.
+  not admit it at all. Below it, a repository whose policy sets
+  `gate.minimum_independence` needs at least one reviewer from another family:
+  without one the declaration is valid and covers nothing (G11). With
+  `disensor round` the independence is computed, not chosen: another family is
+  `cross_family`; the generator's family with a different model name,
+  `same_family_distinct_model`; a reviewer registered with the name passed as
+  `--generator-model`, `same_model_fresh_context`. The comparison is literal, so
+  pass the exact model name, the one the reviewer was registered with: without
+  `--generator-model` a reviewer of your family is recorded as your own model,
+  the least independence the round can claim, and the round warns.
 - `reviewers[].hardening`: `verified` if the reviewer ran through an adapter
   that neutralises, for concrete CLI versions and conditions, the enumerated
   sources the CLI loads on its own before your brief: the instruction files
