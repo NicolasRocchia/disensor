@@ -1,0 +1,90 @@
+{
+  "schema": "residue/v0.5",
+  "profile": "full",
+  "event": {
+    "event_id": "566d0af3-3fb2-4f3f-808b-deffe61e9288",
+    "created_at": "2027-01-02T02:11:50-03:00",
+    "repository": "github.com/NicolasRocchia/disensor",
+    "head_commit": "8495e6388144899687aa9c8eae248893bca615e5",
+    "gate": "diff",
+    "criticality_level": "B",
+    "abbreviated_path": {
+      "used": false
+    },
+    "base_commit": "7327b2812454d0140570265cb837243efd8fb5ae"
+  },
+  "actors": {
+    "generator": {
+      "family": "anthropic",
+      "model": "claude-code"
+    },
+    "reviewers": [
+      {
+        "reviewer_id": "r1",
+        "family": "openai",
+        "model": "gpt-6.1-sol",
+        "independence": "cross_family",
+        "confinement": {
+          "mode": "read_only_by_instruction",
+          "verified": true,
+          "verification_method": "clean_git_status"
+        },
+        "hardening": "verified",
+        "prompt_hash": "sha256:9f23efc3da8a86124c5e8926ca606099c4aecf9f6554ccb44bba5bd8a6c10e6e"
+      }
+    ],
+    "human_arbiter": {
+      "present": true
+    }
+  },
+  "findings": [],
+  "residue": {
+    "items": [
+      {
+        "id": "r1",
+        "class": "execution_gap",
+        "gap_reason": "unobservable_before_release",
+        "requires_human_attention": false,
+        "description": "La clave gate.minimum_independence no se probó prendida en un repositorio real ni en la Action: el gate fijado en este repositorio es el de la 0.19.0, que no la conoce y sale con 6. Lo que hay son repositorios de prueba de la suite y una medición del generador sobre la historia de este, con la clave puesta en memoria: 114 de 120 merges cubiertos con ella y sin ella, así que en este repositorio nunca decidió distinto. Prenderla después de la release queda en el #237."
+      },
+      {
+        "id": "r2",
+        "class": "execution_gap",
+        "gap_reason": "other",
+        "requires_human_attention": false,
+        "description": "El revisor corrió la suite solo en Windows con Python 3.14 (1364 pasan, 12 salteadas: tres que no van en Windows, cinco contra proveedores reales y cuatro entradas del índice de vectores que no son pruebas). No corrió ruff, mypy ni las nueve mutaciones sobre el código nuevo: eso lo hizo solo el generador. El confinamiento se verificó con git status limpio antes y después, que no ve archivos ignorados ni escrituras fuera del árbol."
+      }
+    ]
+  },
+  "metrics": {
+    "counts": {
+      "total_findings": 0,
+      "valid": {
+        "incorporated": 0,
+        "debt_recorded": 0,
+        "owner_decision": 0
+      },
+      "false_positives": {
+        "refuted_verifiable": 0,
+        "refuted_interpretive": 0
+      },
+      "escalated_open": 0
+    },
+    "extra_time_sec": 458
+  },
+  "extensions": {
+    "dev.disensor.round": {
+      "result_version": 7,
+      "pack_hash": "sha256:05c4bc7ec30073a8453adfbfdd61c4969d8fe0d5183908934263b048e18f48bc",
+      "report_hash": "sha256:7cd637f80927a77462ab4de9add303b3a5fe7e10a59957c79304389f938de3dd",
+      "reviewer_seconds": 430,
+      "consent": {
+        "recorded": true,
+        "given_at": "2027-01-02T04:29:48Z",
+        "disensor_version": "0.19.0",
+        "stdin_terminal": true,
+        "stdout_terminal": true
+      }
+    }
+  }
+}
